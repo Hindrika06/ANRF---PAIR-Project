@@ -3,7 +3,7 @@
 date_default_timezone_set('Asia/Kolkata');
 
 define('DB_HOST', getenv('DB_HOST') ?: '127.0.0.1');
-define('DB_PORT', getenv('DB_PORT') ?: '3307');
+define('DB_PORT', getenv('DB_PORT') ?: '3306');
 define('DB_USER', getenv('DB_USER') ?: 'root');
 define('DB_PASS', getenv('DB_PASS') ?: '');
 define('DB_NAME', getenv('DB_NAME') ?: 'anrf');
@@ -21,8 +21,9 @@ try {
     );
 } catch (PDOException $e) {
     try {
+        $fallbackPort = (DB_PORT == '3306') ? '3307' : '3306';
         $pdo = new PDO(
-            "mysql:host=" . DB_HOST . ";port=3306;dbname=" . DB_NAME . ";charset=utf8mb4",
+            "mysql:host=" . DB_HOST . ";port=" . $fallbackPort . ";dbname=" . DB_NAME . ";charset=utf8mb4",
             DB_USER,
             DB_PASS,
             [
