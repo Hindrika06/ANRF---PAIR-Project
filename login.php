@@ -1,7 +1,7 @@
 <?php
 $rememberMe = isset($_POST['remember']);
 $cookieLifetime = $rememberMe ? (30 * 24 * 60 * 60) : 0;
-$isSecure = isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on';
+$isSecure = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on') || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https');
 
 if (session_status() === PHP_SESSION_NONE) {
     if (PHP_VERSION_ID >= 70300) {
@@ -251,10 +251,10 @@ $pageTitle = "Admin Portal Login | ANRF–PAIR Project";
         <?php endif; ?>
 
         <form method="POST" autocomplete="off">
-            <!-- Email field -->
+            <!-- Username/Email field -->
             <div class="form-group">
-                <label class="form-label" for="username">Email</label>
-                <input id="username" type="text" name="username" class="form-control-login" placeholder="Username" autocomplete="off" required>
+                <label class="form-label" for="username">Username / Email</label>
+                <input id="username" type="text" name="username" class="form-control-login" placeholder="Username or Email" autocomplete="off" required>
             </div>
 
             <!-- Password field -->
