@@ -364,7 +364,7 @@ include 'loader.php';
     }
     /* Use solid backgrounds from whitelisted modules */
     .table-theme-sapphire thead th {
-        background-color: #bc2121 !important;
+        background: #024283 !important;
         color: #ffffff !important;
         font-weight: 700;
         text-transform: uppercase;
@@ -420,30 +420,6 @@ include 'loader.php';
     }
     .pagination-theme-sapphire .page-link {
         color: #bc2121;
-    }
-    .index-badge-circle,
-    .index-badge-circle * {
-        width: 26px !important;
-        height: 26px !important;
-        background-color: #bc2121 !important;
-        color: #ffffff !important;
-        border-radius: 50% !important;
-        display: inline-flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        font-weight: 700 !important;
-        font-size: 11px !important;
-        box-shadow: 0 2px 4px rgba(188, 33, 33, 0.25) !important;
-    }
-    .registry-main-title {
-        font-size: 13px; font-weight: 600;
-        color: #1e293b; line-height: 1.3;
-        display: block; margin-bottom: 3px;
-    }
-    .registry-sub-label { font-size: 11px; color: #64748b; display: block; }
-    .badge-university {
-        background-color: #0856a4 !important;
-        color: #ffffff !important;
     }
     /* Unified KPI styling */
     .kpi-widget-card {
@@ -641,7 +617,7 @@ include 'loader.php';
 
                     <!-- Events Table -->
                     <div class="table-responsive">
-                        <table class="table table-hover table-theme-sapphire mb-0" style="white-space: nowrap;">
+                        <table class="table table-hover table-responsive-md table-theme-sapphire mb-0">
                             <thead>
                                 <tr>
                                     <th>S.No</th>
@@ -669,21 +645,21 @@ include 'loader.php';
                                     $date_label = date("d M Y", strtotime($row['event_date']));
                                 ?>
                                 <tr>
-                                    <td style="text-align: center;"><span class="index-badge-circle"><?= $sno++ ?></span></td>
+                                    <td><strong><?= $sno++ ?></strong></td>
                                     <td>
                                         <div class="d-flex align-items-center">
                                             <?php if (!empty($row['image']) && file_exists('../' . $row['image'])): ?>
                                                 <img src="../<?= htmlspecialchars($row['image']) ?>" alt="Banner" style="width:40px; height:40px; object-fit:cover; border-radius:4px; margin-right:10px;">
                                             <?php endif; ?>
                                             <div>
-                                                <span class="registry-main-title"><?= htmlspecialchars($row['title']) ?></span>
-                                                <span class="registry-sub-label" style="max-width:280px; text-overflow:ellipsis; overflow:hidden; white-space:nowrap;" title="<?= htmlspecialchars($row['description']) ?>">
+                                                <span class="text-dark font-w600"><?= htmlspecialchars($row['title']) ?></span>
+                                                <small class="d-block text-muted" style="max-width:280px; text-overflow:ellipsis; overflow:hidden; white-space:nowrap;" title="<?= htmlspecialchars($row['description']) ?>">
                                                     <?= htmlspecialchars($row['description']) ?>
-                                                </span>
+                                                </small>
                                             </div>
                                         </div>
                                     </td>
-                                    <td><span class="badge light badge-university"><?= $uni_label ?></span></td>
+                                    <td><span class="badge light bg-info text-white"><?= $uni_label ?></span></td>
                                     <td>
                                         <div class="text-dark font-w600"><?= $date_label ?></div>
                                         <small class="text-muted"><?= $time_str ?></small>
@@ -705,7 +681,7 @@ include 'loader.php';
                                     </td>
                                     <td class="text-end">
                                         <div class="d-flex justify-content-end gap-1">
-                                            <button type="button" class="btn btn-info btn-xs text-white" onclick='viewEvent(<?= json_encode($row) ?>)'>
+                                            <button type="button" class="btn btn-info btn-xs" onclick='viewEvent(<?= json_encode($row) ?>)'>
                                                 <i class="fa fa-eye"></i> View
                                             </button>
                                             <?php if ($is_super): ?>
