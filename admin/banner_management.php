@@ -67,6 +67,61 @@ try {
     // Silently handle schema check
 }
 
+// 1b. HANDLE REORDER ACTION (DRAG-TO-REORDER / UP-DOWN, POST + CSRF)
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'reorder') {
+    header('Content-Type: application/json; charset=UTF-8');
+    try {
+        requireCsrfPost();
+        $orderedIds = $_POST['order'] ?? [];
+        if (is_string($orderedIds)) {
+            $decoded = json_decode($orderedIds, true);
+            $orderedIds = is_array($decoded) ? $decoded : explode(',', $orderedIds);
+        }
+        if (!is_array($orderedIds) || empty($orderedIds)) {
+            throw new RuntimeException("No banner order received.");
+        }
+        $baseOffset = max(0, (int)($_POST['offset'] ?? 0));
+        $ids = array_values(array_unique(array_filter(array_map('intval', $orderedIds), function ($v) { return $v > 0; })));
+        if (empty($ids)) {
+            throw new RuntimeException("Invalid banner IDs.");
+        }
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $chk = $pdo->prepare("SELECT id, institute_prefix FROM `homepage_banners` WHERE id IN ($placeholders)");
+        $chk->execute($ids);
+        $allowedMap = [];
+        foreach ($chk->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            if (canEditInstitute($r['institute_prefix'] ?? 'all')) {
+                $allowedMap[(int)$r['id']] = true;
+            }
+        }
+        $pdo->beginTransaction();
+        $upd = $pdo->prepare("UPDATE `homepage_banners` SET display_order = :ord WHERE id = :id");
+        $pos = 1;
+        foreach ($ids as $bid) {
+            if (!empty($allowedMap[$bid])) {
+                $upd->execute([':ord' => $baseOffset + $pos, ':id' => $bid]);
+                $pos++;
+            }
+        }
+        $pdo->commit();
+        echo json_encode(['ok' => true, 'message' => 'Banner order saved.']);
+        exit;
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        if ($e instanceof PDOException) {
+            error_log('banner_reorder: ' . $e->getMessage());
+            http_response_code(500);
+            echo json_encode(['ok' => false, 'message' => 'Could not save banner order.']);
+        } else {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'message' => $e->getMessage()]);
+        }
+        exit;
+    }
+}
+
 // 1. HANDLE DELETE ACTION WITH SERVER-SIDE AUTHORIZATION & CSRF VALIDATION (POST ONLY)
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'delete') {
     try {
@@ -176,7 +231,7 @@ function optimizeAndSavePoster($tmpPath, $destFullPath, $mimeType) {
 }
 
 // 3. HANDLE FORM SUBMISSIONS (ADD OR UPDATE)
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && (!isset($_POST['action']) || $_POST['action'] !== 'delete')) {
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] ?? '', ['delete', 'reorder'], true)) {
     $newUploadedFilePath = null;
     try {
         // Validate CSRF Token
@@ -577,17 +632,17 @@ $nowStr = date('Y-m-d H:i:s');
                     <div class="table-responsive">
                         <table class="table pages-table pages-table-mobile align-middle">
                             <thead>
-                                <tr>
+                                <tr <?= $canModify ? 'draggable="true" data-row-id="' . (int)$b['id'] . '"' : '' ?>>
                                     <th style="width: 90px;">Poster</th>
                                     <th>Title &amp; Details</th>
                                     <th style="width: 110px;">Institute</th>
                                     <th style="width: 210px;">Active Schedule (IST)</th>
                                     <th style="width: 130px;">State</th>
-                                    <th style="width: 85px; text-align: center;">Order</th>
+                                    <th style="width: 115px; text-align: center;">Order</th>
                                     <th style="width: 135px; text-align: right;">Actions</th>
                                 </tr>
                             </thead>
-                            <tbody>
+                            <tbody id="bannersTableBody" data-offset="<?= (int)$offset ?>">
                                 <?php foreach ($banners as $b):
                                     $titleText = !empty($b['title']) ? $b['title'] : ($b['caption'] ?: 'Untitled Poster');
 
@@ -616,7 +671,7 @@ $nowStr = date('Y-m-d H:i:s');
                                     $canModify = canEditInstitute($b['institute_prefix'] ?? 'all');
                                     $bJson = htmlspecialchars(json_encode($b), ENT_QUOTES, 'UTF-8');
                                 ?>
-                                <tr>
+                                <tr <?= $canModify ? 'draggable="true" data-row-id="' . (int)$b['id'] . '"' : '' ?>>
                                     <td data-label="Poster">
                                         <a href="../<?= htmlspecialchars($b['image_path']) ?>" target="_blank" rel="noopener noreferrer">
                                             <img src="../<?= htmlspecialchars($b['image_path']) ?>" alt="<?= htmlspecialchars($titleText) ?>" style="width: 75px; height: 50px; object-fit: contain; background: #f8fafc; border-radius: 6px; border: 1px solid #dee2e6; padding: 2px;">
@@ -653,8 +708,17 @@ $nowStr = date('Y-m-d H:i:s');
                                             <?= $stateLabel ?>
                                         </div>
                                     </td>
-                                    <td data-label="Order" class="text-center fw-bold">
-                                        <span class="badge bg-light text-dark border"><?= (int)$b['display_order'] ?></span>
+                                    <td data-label="Order" class="text-center">
+                                        <div class="d-inline-flex align-items-center gap-1">
+                                            <?php if ($canModify): ?>
+                                                <span class="drag-handle px-1" title="Drag row to reorder" aria-label="Drag to reorder"><i class="fa-solid fa-grip-vertical" aria-hidden="true"></i></span>
+                                            <?php endif; ?>
+                                            <span class="badge bg-light text-dark border banner-order-badge"><?= (int)$b['display_order'] ?></span>
+                                            <?php if ($canModify): ?>
+                                                <button type="button" class="btn btn-sm btn-light border px-1 py-0 js-move-banner" data-dir="up" title="Move up" aria-label="Move <?= htmlspecialchars($titleText) ?> up"><i class="fa-solid fa-arrow-up" style="font-size: 0.7rem;" aria-hidden="true"></i></button>
+                                                <button type="button" class="btn btn-sm btn-light border px-1 py-0 js-move-banner" data-dir="down" title="Move down" aria-label="Move <?= htmlspecialchars($titleText) ?> down"><i class="fa-solid fa-arrow-down" style="font-size: 0.7rem;" aria-hidden="true"></i></button>
+                                            <?php endif; ?>
+                                        </div>
                                     </td>
                                     <td data-label="Actions" class="text-end">
                                         <div class="pages-row-actions">
@@ -716,29 +780,32 @@ $nowStr = date('Y-m-d H:i:s');
                     </div>
 
                     <div class="row">
-                        <!-- Left Column: Form Controls -->
+                        <!-- Left Column: Essential Fields First, Advanced Collapsed -->
                         <div class="col-lg-7">
-                            <h6 class="fw-bold mb-3" style="color: #bc2121;"><i class="fa fa-sliders-h me-1"></i> Poster Metadata & Scheduling</h6>
+                            <h6 class="fw-bold mb-3" style="color: #bc2121;"><i class="fa-solid fa-sliders me-1"></i> Essential Details</h6>
 
                             <div class="mb-3">
-                                <label class="form-label font-weight-bold">Poster Title *</label>
+                                <label for="title" class="form-label fw-semibold">Poster Title <span class="text-danger">*</span></label>
                                 <input type="text" name="title" id="title" class="form-control" placeholder="e.g. ANRF-PAIR Research Workshop 2026" required oninput="updateLivePreview()">
                             </div>
 
                             <div class="mb-3">
-                                <label class="form-label font-weight-bold">Short Description (Optional)</label>
-                                <textarea name="short_description" id="short_description" class="form-control" rows="2" placeholder="Brief tagline or description overlay for the poster..." oninput="updateLivePreview()"></textarea>
+                                <label for="image" class="form-label fw-semibold" id="imageLabel">Upload Poster Image <span class="text-danger">*</span></label>
+                                <input type="file" name="image" id="image" class="form-control" accept="image/jpeg,image/png,image/webp" onchange="previewSelectedImage(this)">
+                                <small class="text-muted d-block mt-1">
+                                    Recommended: <strong>1600 x 600 px landscape</strong> (16:6 or 16:9). Portrait/A4 posters are also centered cleanly with a blur backdrop. JPG, PNG, WEBP up to 10 MB.
+                                </small>
                             </div>
 
                             <div class="mb-3">
-                                <label class="form-label font-weight-bold">Target URL / Read More Link (Optional)</label>
+                                <label for="target_url" class="form-label fw-semibold">Target URL / Read More Link <small class="text-muted">(optional)</small></label>
                                 <input type="text" name="target_url" id="target_url" class="form-control" placeholder="https://example.com/register or event-detail.php" oninput="updateLivePreview()">
                             </div>
 
                             <?php if ($isSuper): ?>
                             <div class="mb-3">
-                                <label class="form-label font-weight-bold">Target Institute</label>
-                                <select name="institute_prefix" id="institute_prefix" class="form-control">
+                                <label for="institute_prefix" class="form-label fw-semibold">Target Institute</label>
+                                <select name="institute_prefix" id="institute_prefix" class="form-select">
                                     <option value="all">All Institutes (Combined View)</option>
                                     <?php foreach ($adminPrefixFullNames as $p => $lbl): if ($p === 'all') continue; ?>
                                         <option value="<?= $p ?>" <?= $p === $prefix ? 'selected' : '' ?>><?= htmlspecialchars($lbl) ?></option>
@@ -747,48 +814,54 @@ $nowStr = date('Y-m-d H:i:s');
                             </div>
                             <?php endif; ?>
 
-                            <div class="row">
-                                <div class="col-md-6 mb-3">
-                                    <label class="form-label font-weight-bold"><i class="fa fa-calendar-alt text-success me-1"></i> Start Date & Time (IST)</label>
-                                    <input type="datetime-local" name="start_datetime" id="start_datetime" class="form-control" onchange="updateLivePreview()">
-                                    <small class="text-muted">Poster becomes visible starting this time.</small>
-                                </div>
-                                <div class="col-md-6 mb-3">
-                                    <label class="form-label font-weight-bold"><i class="fa fa-calendar-times text-danger me-1"></i> End Date & Time (IST)</label>
-                                    <input type="datetime-local" name="end_datetime" id="end_datetime" class="form-control" onchange="updateLivePreview()">
-                                    <small class="text-muted">Poster automatically disappears after this time.</small>
-                                </div>
-                            </div>
+                            <details id="bannerAdvancedSection" class="border rounded p-3 bg-light mb-3">
+                                <summary class="fw-semibold text-dark" style="cursor: pointer;">
+                                    <i class="fa-solid fa-gear me-1 text-secondary"></i> Advanced Options <small class="text-muted fw-normal">(Schedule, Priority &amp; Description)</small>
+                                </summary>
+                                <div class="mt-3">
+                                    <div class="mb-3">
+                                        <label for="short_description" class="form-label fw-semibold">Short Description <small class="text-muted">(optional)</small></label>
+                                        <textarea name="short_description" id="short_description" class="form-control" rows="2" placeholder="Brief tagline or description overlay for the poster..." oninput="updateLivePreview()"></textarea>
+                                    </div>
 
-                            <div class="row">
-                                <div class="col-md-6 mb-3">
-                                    <label class="form-label font-weight-bold">Display Priority / Order</label>
-                                    <input type="number" name="display_order" id="display_order" class="form-control" value="10" required>
-                                    <small class="text-muted">Lower numbers appear first (e.g. 1, 2, 3).</small>
-                                </div>
-                                <div class="col-md-6 mb-3">
-                                    <label class="form-label font-weight-bold">Status</label>
-                                    <select name="status" id="status" class="form-control" required onchange="updateLivePreview()">
-                                        <option value="Active">Active</option>
-                                        <option value="Inactive">Inactive</option>
-                                    </select>
-                                </div>
-                            </div>
+                                    <div class="row">
+                                        <div class="col-md-6 mb-3">
+                                            <label for="start_datetime" class="form-label fw-semibold"><i class="fa-solid fa-calendar-day text-success me-1"></i> Start Date &amp; Time (IST)</label>
+                                            <input type="datetime-local" name="start_datetime" id="start_datetime" class="form-control" onchange="updateLivePreview()">
+                                            <small class="text-muted">Leave blank to show immediately.</small>
+                                        </div>
+                                        <div class="col-md-6 mb-3">
+                                            <label for="end_datetime" class="form-label fw-semibold"><i class="fa-solid fa-calendar-xmark text-danger me-1"></i> End Date &amp; Time (IST)</label>
+                                            <input type="datetime-local" name="end_datetime" id="end_datetime" class="form-control" onchange="updateLivePreview()">
+                                            <small class="text-muted">Leave blank for no expiration.</small>
+                                        </div>
+                                    </div>
 
-                            <div class="mb-3">
-                                <label class="form-label font-weight-bold" id="imageLabel">Upload Poster Image *</label>
-                                <input type="file" name="image" id="image" class="form-control" accept="image/jpeg,image/png,image/webp" onchange="previewSelectedImage(this)">
-                                <small class="text-muted d-block mt-1">Supports JPG, PNG, WEBP of ANY dimensions (Portrait, Landscape, Square, A4). Max 10MB.</small>
-                            </div>
+                                    <div class="row">
+                                        <div class="col-md-6 mb-2">
+                                            <label for="display_order" class="form-label fw-semibold">Display Priority / Order</label>
+                                            <input type="number" name="display_order" id="display_order" class="form-control" value="10" required>
+                                            <small class="text-muted">Lower numbers appear first (or drag rows in the table).</small>
+                                        </div>
+                                        <div class="col-md-6 mb-2">
+                                            <label for="status" class="form-label fw-semibold">Status</label>
+                                            <select name="status" id="status" class="form-select" required onchange="updateLivePreview()">
+                                                <option value="Active">Active</option>
+                                                <option value="Inactive">Inactive</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                </div>
+                            </details>
                         </div>
 
                         <!-- Right Column: Interactive Admin Live Preview -->
                         <div class="col-lg-5 border-start ps-lg-4 mt-3 mt-lg-0">
-                            <h6 class="fw-bold mb-3 text-primary"><i class="fa fa-eye me-1"></i> Homepage Live Preview</h6>
+                            <h6 class="fw-bold mb-2 text-primary"><i class="fa-solid fa-eye me-1"></i> Preview on Homepage</h6>
 
-                            <div class="mb-2 d-flex justify-content-between align-items-center">
-                                <small class="text-muted">Calculated State Preview:</small>
-                                <div id="previewStateBadge" class="status-badge-container live-badge">🟢 Active</div>
+                            <div class="mb-2 d-flex justify-content-between align-items-center flex-wrap gap-1">
+                                <small class="text-muted" id="previewDimensionsBadge">Dimensions: 1600x600px landscape recommended</small>
+                                <div id="previewStateBadge" class="status-badge-container live-badge">Active</div>
                             </div>
 
                             <!-- Dual-layer Container Preview matching Homepage -->
@@ -887,10 +960,20 @@ $nowStr = date('Y-m-d H:i:s');
         var submitBtn = document.getElementById('submitBtn');
         if (submitBtn) submitBtn.innerHTML = '<i class="fa fa-plus-circle me-1"></i> Save Banner';
 
+        var adv = document.getElementById('bannerAdvancedSection');
+        if (adv) adv.open = false;
+
         var previewImg = document.getElementById('previewImg');
         var previewBg = document.getElementById('previewBg');
         if (previewImg) previewImg.src = '../assets/img/1.jpg';
         if (previewBg) previewBg.src = '../assets/img/1.jpg';
+        var dimBadge = document.getElementById('previewDimensionsBadge');
+        if (dimBadge) dimBadge.textContent = 'Dimensions: 1600x600px landscape recommended';
+
+        var adv = document.getElementById('bannerAdvancedSection');
+        if (adv) {
+            adv.open = Boolean(slide.short_description || slide.start_datetime || slide.end_datetime || (slide.status && slide.status !== 'Active'));
+        }
 
         updateLivePreview();
     }
@@ -962,6 +1045,11 @@ $nowStr = date('Y-m-d H:i:s');
             if (previewBg) previewBg.src = '../assets/img/1.jpg';
         }
 
+        var adv = document.getElementById('bannerAdvancedSection');
+        if (adv) {
+            adv.open = Boolean(slide.short_description || slide.start_datetime || slide.end_datetime || (slide.status && slide.status !== 'Active'));
+        }
+
         updateLivePreview();
 
         var modal = getSlideModalInstance();
@@ -972,8 +1060,71 @@ $nowStr = date('Y-m-d H:i:s');
         }
     }
 
+    var BANNER_CSRF = <?= json_encode(ensureCsrfToken()) ?>;
+
+    function saveBannerOrder(orderedIds) {
+        var tbody = document.getElementById('bannersTableBody');
+        var offset = tbody ? parseInt(tbody.getAttribute('data-offset') || '0', 10) : 0;
+        var rows = tbody ? Array.from(tbody.querySelectorAll('tr[data-row-id]')) : [];
+        rows.forEach(function (r, idx) {
+            var b = r.querySelector('.banner-order-badge');
+            if (b) b.textContent = String(offset + idx + 1);
+        });
+
+        var fd = new FormData();
+        fd.append('csrf_token', BANNER_CSRF);
+        fd.append('action', 'reorder');
+        fd.append('offset', String(offset));
+        orderedIds.forEach(function (id) { fd.append('order[]', id); });
+
+        fetch(<?= json_encode(buildNavUrl('banner_management.php')) ?>, {
+            method: 'POST',
+            body: fd,
+            credentials: 'same-origin'
+        }).then(function (res) { return res.json(); }).then(function (data) {
+            if (!data || !data.ok) {
+                alert((data && data.message) ? data.message : 'Could not save order.');
+            }
+        }).catch(function () {});
+    }
+
     // Auto-reset modal state upon dismissal to avoid leaking edit state
     document.addEventListener('DOMContentLoaded', function () {
+        if (window.PagesUI && typeof window.PagesUI.initDragReorder === 'function') {
+            window.PagesUI.initDragReorder('#bannersTableBody', saveBannerOrder);
+        }
+
+        document.addEventListener('click', function (e) {
+            var btn = e.target.closest('.js-move-banner');
+            if (!btn) return;
+            var row = btn.closest('tr[data-row-id]');
+            var tbody = document.getElementById('bannersTableBody');
+            if (!row || !tbody) return;
+            var dir = btn.getAttribute('data-dir');
+            if (dir === 'up' && row.previousElementSibling) {
+                tbody.insertBefore(row, row.previousElementSibling);
+            } else if (dir === 'down' && row.nextElementSibling) {
+                tbody.insertBefore(row.nextElementSibling, row);
+            } else {
+                return;
+            }
+            var ids = Array.from(tbody.querySelectorAll('tr[data-row-id]')).map(function (r) {
+                return r.getAttribute('data-row-id');
+            });
+            saveBannerOrder(ids);
+        });
+
+        var previewImgEl = document.getElementById('previewImg');
+        if (previewImgEl) {
+            previewImgEl.addEventListener('load', function () {
+                var dimBadge = document.getElementById('previewDimensionsBadge');
+                if (dimBadge && this.naturalWidth && this.naturalHeight) {
+                    var orient = this.naturalWidth > this.naturalHeight ? 'Landscape' : (this.naturalWidth < this.naturalHeight ? 'Portrait' : 'Square');
+                    dimBadge.textContent = 'Image: ' + this.naturalWidth + '×' + this.naturalHeight + 'px (' + orient + ')';
+                }
+            });
+        }
+
         var modalEl = document.getElementById('slideModal');
         if (modalEl) {
             modalEl.addEventListener('hidden.bs.modal', function () {
@@ -983,28 +1134,32 @@ $nowStr = date('Y-m-d H:i:s');
 
         var form = document.getElementById('posterForm');
         if (form) {
-            form.addEventListener('submit', function (e) {
+            form._customValidate = function () {
+                var ok = true;
                 var mode = document.getElementById('form_mode').value;
                 var editId = document.getElementById('edit_id').value;
                 var imageInput = document.getElementById('image');
+                var startEl = document.getElementById('start_datetime');
+                var endEl = document.getElementById('end_datetime');
 
                 if (mode === 'create') {
-                    // Guaranteed protection: clear edit_id so create cannot accidentally target existing records
                     document.getElementById('edit_id').value = '';
                     if (!imageInput.files || imageInput.files.length === 0) {
-                        e.preventDefault();
-                        alert('Please upload a poster image for the new banner.');
-                        imageInput.focus();
-                        return false;
+                        if (window.PagesUI) window.PagesUI.showFieldError(imageInput, 'Please upload a poster image for the new banner.');
+                        ok = false;
                     }
-                } else if (mode === 'edit') {
-                    if (!editId || parseInt(editId, 10) <= 0) {
-                        e.preventDefault();
-                        alert('Security Error: Missing banner ID for update operation.');
-                        return false;
-                    }
+                } else if (mode === 'edit' && (!editId || parseInt(editId, 10) <= 0)) {
+                    ok = false;
                 }
-            });
+
+                if (startEl && endEl && startEl.value && endEl.value && startEl.value > endEl.value) {
+                    var adv = document.getElementById('bannerAdvancedSection');
+                    if (adv) adv.open = true;
+                    if (window.PagesUI) window.PagesUI.showFieldError(endEl, 'End Date & Time must be after Start Date & Time.');
+                    ok = false;
+                }
+                return ok;
+            };
         }
         <?php if ($reopenModal): ?>
         var modal = getSlideModalInstance();

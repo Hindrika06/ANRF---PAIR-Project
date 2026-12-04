@@ -5,6 +5,7 @@ require_once 'includes/csrf.php';
 require_once 'includes/flash.php';
 require_once 'includes/list_toolbar.php';
 require_once 'includes/empty_state.php';
+require_once 'includes/upload_helper.php';
 
 // Auth Guard: Only Super Admin / Hub Admin can manage event calendar
 if (!isSuperAdmin()) {
@@ -66,8 +67,37 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
     }
 }
 
+// 1b. HANDLE ONE-CLICK PUBLISH / DRAFT TOGGLE (POST ONLY with CSRF)
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'toggle_publish') {
+    try {
+        requireCsrfPost();
+        if (!$is_super) {
+            throw new RuntimeException('Only Hub Admins can change publish status.');
+        }
+        $evId = filter_var($_POST['event_id'] ?? null, FILTER_VALIDATE_INT);
+        $newPub = isset($_POST['new_publish']) ? (int)$_POST['new_publish'] : null;
+        if (!$evId || !in_array($newPub, [0, 1], true)) {
+            throw new RuntimeException('Invalid publish toggle request.');
+        }
+        $stmt = $pdo->prepare("SELECT title FROM `events` WHERE id = ?");
+        $stmt->execute([$evId]);
+        $evTitle = $stmt->fetchColumn();
+        if ($evTitle === false) {
+            throw new RuntimeException('Event not found.');
+        }
+        $pdo->prepare("UPDATE `events` SET publish_status = ? WHERE id = ?")->execute([$newPub, $evId]);
+        $lbl = ($newPub === 1) ? 'published' : 'moved to Draft';
+        setFlash('success', "Event \"{$evTitle}\" {$lbl}.");
+        adminRedirect();
+    } catch (PDOException $e) {
+        $error = logAndFriendlyDbError($e, 'event_toggle_pub', 'Could not update publish status.');
+    } catch (RuntimeException $e) {
+        $error = $e->getMessage();
+    }
+}
+
 // 3. HANDLE FORM SUBMISSIONS (ADD OR UPDATE FROM MODALS)
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !== 'delete') {
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] ?? '', ['delete', 'toggle_publish'], true)) {
     $newBannerPath = null;
     $newQrPath = null;
     $formValues = $_POST;
@@ -86,12 +116,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !=
         $venue                   = trim($_POST['venue'] ?? '');
         $event_type              = trim($_POST['event_type'] ?? '');
         $visibility              = in_array($_POST['visibility'] ?? 'public', ['public', 'university_only'], true) ? $_POST['visibility'] : 'public';
-        $status                  = getEventStatus([
-            'event_date' => $event_date,
-            'end_date'   => $end_date,
-            'start_time' => $start_time,
-            'end_time'   => $end_time
-        ]);
         $publish_status          = isset($_POST['publish_status']) ? 1 : 0;
         $coordinator             = trim($_POST['coordinator'] ?? '');
         $resource_person         = trim($_POST['resource_person'] ?? '');
@@ -103,15 +127,27 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !=
         $registration_guidelines = trim($_POST['registration_guidelines'] ?? '');
         $training_schedule       = trim($_POST['training_schedule'] ?? '');
         $edit_id                 = !empty($_POST['edit_id']) ? (int)$_POST['edit_id'] : null;
+        $removeImage             = !empty($_POST['remove_image']);
+        $removeQr                = !empty($_POST['remove_qr_code']);
 
         if ($title === '' || $event_date === '' || $start_time === '' || $end_time === '' || $venue === '') {
             throw new RuntimeException('Please fill in all required fields (Title, Start Date, Start Time, End Time, Venue).');
         }
+        if (strtotime($end_date) < strtotime($event_date)) {
+            throw new RuntimeException('End Date cannot be earlier than Start Date.');
+        }
+        if ($end_date === $event_date && strtotime($end_time) <= strtotime($start_time)) {
+            throw new RuntimeException('End Time must be later than Start Time for single-day events.');
+        }
+
+        $status = getEventStatus([
+            'event_date' => $event_date,
+            'end_date'   => $end_date,
+            'start_time' => $start_time,
+            'end_time'   => $end_time
+        ]);
 
         $uploadDir = '../uploads/events/';
-        if (!is_dir($uploadDir)) {
-            mkdir($uploadDir, 0755, true);
-        }
         $imageFile = null;
         $qrCodeFile = null;
         $oldImageToDelete = null;
@@ -127,58 +163,32 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !=
 
         // Handle banner/image upload
         if (!empty($_FILES['image']['name'])) {
-            $f = $_FILES['image'];
-            if ($f['error'] !== UPLOAD_ERR_OK) {
-                throw new RuntimeException("Banner upload failed (error code " . (int)$f['error'] . ").");
+            $res = validateAndSaveImageUpload($_FILES['image'], $uploadDir, 'uploads/events', 10 * 1024 * 1024, ['jpg', 'jpeg', 'png', 'webp']);
+            if (!$res['ok']) {
+                throw new RuntimeException("Banner image error: " . $res['reason'] . ".");
             }
-            if ($f['size'] > 10 * 1024 * 1024) {
-                throw new RuntimeException("Banner image exceeds maximum allowed 10 MB limit.");
-            }
-            $ext = strtolower(pathinfo($f['name'], PATHINFO_EXTENSION));
-            if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
-                throw new RuntimeException("Invalid banner file type. Only JPG, JPEG, PNG, and WEBP are allowed.");
-            }
-            if (!@getimagesize($f['tmp_name'])) {
-                throw new RuntimeException("Uploaded banner file is not a valid image.");
-            }
-            $destFileName = bin2hex(random_bytes(12)) . '.' . $ext;
-            $destFullPath = $uploadDir . $destFileName;
-            if (!move_uploaded_file($f['tmp_name'], $destFullPath)) {
-                throw new RuntimeException("Could not save the uploaded banner image.");
-            }
-            $imageFile = 'uploads/events/' . $destFileName;
-            $newBannerPath = $destFullPath;
+            $imageFile = $res['path'];
+            $newBannerPath = $res['full_path'];
             if ($existingRow && !empty($existingRow['image'])) {
                 $oldImageToDelete = $existingRow['image'];
             }
+        } elseif ($removeImage && $existingRow && !empty($existingRow['image'])) {
+            $oldImageToDelete = $existingRow['image'];
         }
 
-        // Handle QR code upload (report errors instead of silently ignoring)
+        // Handle QR code upload (report errors instead of ignoring)
         if (!empty($_FILES['qr_code_image']['name'])) {
-            $f = $_FILES['qr_code_image'];
-            if ($f['error'] !== UPLOAD_ERR_OK) {
-                throw new RuntimeException("QR code upload failed (error code " . (int)$f['error'] . ").");
+            $resQr = validateAndSaveImageUpload($_FILES['qr_code_image'], $uploadDir, 'uploads/events', 5 * 1024 * 1024, ['jpg', 'jpeg', 'png', 'webp']);
+            if (!$resQr['ok']) {
+                throw new RuntimeException("Registration QR Code error: " . $resQr['reason'] . ".");
             }
-            if ($f['size'] > 5 * 1024 * 1024) {
-                throw new RuntimeException("QR code image exceeds maximum allowed 5 MB limit.");
-            }
-            $ext = strtolower(pathinfo($f['name'], PATHINFO_EXTENSION));
-            if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
-                throw new RuntimeException("Invalid QR code file type. Only JPG, JPEG, PNG, and WEBP are allowed.");
-            }
-            if (!@getimagesize($f['tmp_name'])) {
-                throw new RuntimeException("Uploaded QR code file is not a valid image.");
-            }
-            $destFileName = 'qr_' . bin2hex(random_bytes(12)) . '.' . $ext;
-            $destFullPath = $uploadDir . $destFileName;
-            if (!move_uploaded_file($f['tmp_name'], $destFullPath)) {
-                throw new RuntimeException("Could not save the uploaded QR code image.");
-            }
-            $qrCodeFile = 'uploads/events/' . $destFileName;
-            $newQrPath = $destFullPath;
+            $qrCodeFile = $resQr['path'];
+            $newQrPath = $resQr['full_path'];
             if ($existingRow && !empty($existingRow['qr_code_image'])) {
                 $oldQrToDelete = $existingRow['qr_code_image'];
             }
+        } elseif ($removeQr && $existingRow && !empty($existingRow['qr_code_image'])) {
+            $oldQrToDelete = $existingRow['qr_code_image'];
         }
 
         if ($edit_id) {
@@ -219,10 +229,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !=
             if ($imageFile) {
                 $sql .= ", image = :image";
                 $binds[':image'] = $imageFile;
+            } elseif ($removeImage) {
+                $sql .= ", image = NULL";
             }
             if ($qrCodeFile) {
                 $sql .= ", qr_code_image = :qr_code_image";
                 $binds[':qr_code_image'] = $qrCodeFile;
+            } elseif ($removeQr) {
+                $sql .= ", qr_code_image = NULL";
             }
 
             $sql .= " WHERE id = :id";
@@ -499,12 +513,11 @@ include 'loader.php';
                                 <tr>
                                     <th style="width: 55px;">S.No</th>
                                     <th>Event Title</th>
-                                    <th>University</th>
                                     <th>Date &amp; Time</th>
                                     <th>Venue</th>
                                     <th>Status</th>
                                     <th>Published</th>
-                                    <th style="width: 135px; text-align: right;">Actions</th>
+                                    <th style="width: 165px; text-align: right;">Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -520,23 +533,25 @@ include 'loader.php';
                                         'completed' => 'badge-aa-completed',
                                         default => 'badge-aa-upcoming',
                                     };
+                                    $isPub = ((int)$row['publish_status'] === 1);
+                                    $rowJson = htmlspecialchars(json_encode($row), ENT_QUOTES, 'UTF-8');
                                 ?>
                                 <tr>
                                     <td data-label="S.No"><span class="pages-index-badge"><?= $sno++ ?></span></td>
                                     <td data-label="Event">
                                         <div class="d-flex align-items-center gap-2">
                                             <?php if (!empty($row['image']) && file_exists('../' . $row['image'])): ?>
-                                                <img src="../<?= htmlspecialchars($row['image']) ?>" alt="" style="width:40px; height:40px; object-fit:cover; border-radius:6px; flex-shrink:0;">
+                                                <img src="../<?= htmlspecialchars($row['image']) ?>" alt="" style="width:42px; height:42px; object-fit:cover; border-radius:6px; flex-shrink:0;">
                                             <?php endif; ?>
                                             <div>
                                                 <strong class="text-dark d-block"><?= htmlspecialchars($row['title']) ?></strong>
-                                                <?php if (!empty($row['description'])): ?>
-                                                <small class="text-muted d-block text-truncate" style="max-width:260px;"><?= htmlspecialchars($row['description']) ?></small>
-                                                <?php endif; ?>
+                                                <small class="text-muted">
+                                                    <span class="badge bg-light text-dark border me-1"><?= htmlspecialchars($uni_label) ?></span>
+                                                    <?= !empty($row['event_type']) ? htmlspecialchars($row['event_type']) : '' ?>
+                                                </small>
                                             </div>
                                         </div>
                                     </td>
-                                    <td data-label="University"><span class="badge bg-primary"><?= htmlspecialchars($uni_label) ?></span></td>
                                     <td data-label="Date & Time">
                                         <div class="fw-semibold text-dark"><?= $date_label ?></div>
                                         <small class="text-muted"><?= $time_str ?></small>
@@ -546,23 +561,43 @@ include 'loader.php';
                                         <span class="badge <?= $stClass ?>"><?= ucfirst($st) ?></span>
                                     </td>
                                     <td data-label="Published">
-                                        <span class="badge <?= ($row['publish_status'] == 1) ? 'badge-aa-active' : 'badge-aa-draft' ?>">
-                                            <?= ($row['publish_status'] == 1) ? 'Published' : 'Draft' ?>
+                                        <?php if ($is_super): ?>
+                                        <form method="POST" action="<?= htmlspecialchars(buildNavUrl('event_calendar.php')) ?>" class="m-0 d-inline">
+                                            <?= csrfHiddenInput() ?>
+                                            <input type="hidden" name="action" value="toggle_publish">
+                                            <input type="hidden" name="event_id" value="<?= (int)$row['id'] ?>">
+                                            <input type="hidden" name="new_publish" value="<?= $isPub ? 0 : 1 ?>">
+                                            <button type="submit" class="btn btn-sm border-0 p-0 bg-transparent" data-bs-toggle="tooltip" title="Click to toggle Published / Draft">
+                                                <span class="badge <?= $isPub ? 'badge-aa-active' : 'badge-aa-draft' ?>">
+                                                    <?= $isPub ? 'Published' : 'Draft' ?> <i class="fa-solid fa-repeat ms-1" aria-hidden="true"></i>
+                                                </span>
+                                            </button>
+                                        </form>
+                                        <?php else: ?>
+                                        <span class="badge <?= $isPub ? 'badge-aa-active' : 'badge-aa-draft' ?>">
+                                            <?= $isPub ? 'Published' : 'Draft' ?>
                                         </span>
+                                        <?php endif; ?>
                                     </td>
                                     <td data-label="Actions" class="text-end">
                                         <div class="pages-row-actions">
                                             <button type="button" class="btn btn-action-icon btn-action-view"
-                                                    onclick='viewEvent(<?= htmlspecialchars(json_encode($row), ENT_QUOTES, "UTF-8") ?>)'
+                                                    onclick='viewEvent(<?= $rowJson ?>)'
                                                     data-bs-toggle="tooltip" title="View event" aria-label="View <?= htmlspecialchars($row['title']) ?>">
                                                 <i class="fa-solid fa-eye" aria-hidden="true"></i>
                                             </button>
                                             <?php if ($is_super): ?>
                                             <button type="button" class="btn btn-action-icon btn-action-edit"
                                                     data-bs-toggle="modal" data-bs-target="#eventModal"
-                                                    onclick='editEvent(<?= htmlspecialchars(json_encode($row), ENT_QUOTES, "UTF-8") ?>)'
+                                                    onclick='editEvent(<?= $rowJson ?>)'
                                                     title="Edit event" aria-label="Edit <?= htmlspecialchars($row['title']) ?>">
                                                 <i class="fa-solid fa-pencil" aria-hidden="true"></i>
+                                            </button>
+                                            <button type="button" class="btn btn-action-icon btn-action-secondary"
+                                                    data-bs-toggle="modal" data-bs-target="#eventModal"
+                                                    onclick='duplicateEvent(<?= $rowJson ?>)'
+                                                    title="Duplicate event" aria-label="Duplicate <?= htmlspecialchars($row['title']) ?>">
+                                                <i class="fa-solid fa-copy" aria-hidden="true"></i>
                                             </button>
                                             <button type="button" class="btn btn-action-icon btn-action-delete js-pages-delete"
                                                     data-id="<?= (int)$row['id'] ?>"
@@ -599,142 +634,188 @@ include 'loader.php';
             <form method="POST" id="modalForm" action="<?= htmlspecialchars(buildNavUrl('event_calendar.php')) ?>" enctype="multipart/form-data" data-pages-validate="true" novalidate>
                 <?= csrfHiddenInput() ?>
                 <div class="modal-body">
-                    <input type="hidden" name="edit_id" id="modal_edit_id">
-                    
-                    <div class="row">
-                        <div class="col-md-12 mb-3">
-                            <label class="form-label text-dark font-w600">Event Title <span class="text-danger">*</span></label>
-                            <input type="text" name="title" id="modal_title" class="form-control" required placeholder="Enter event title">
-                        </div>
+                    <input type="hidden" name="edit_id" id="modal_edit_id" value="<?= htmlspecialchars($formValues['edit_id'] ?? '') ?>">
 
-                        <div class="col-md-12 mb-3">
-                            <label class="form-label text-dark font-w600">Event Description</label>
-                            <textarea name="description" id="modal_description" class="form-control" rows="3" placeholder="Enter event description"></textarea>
-                        </div>
+                    <!-- 3-Step Navigation Tabs -->
+                    <ul class="nav nav-pills nav-fill bg-light p-1 rounded mb-3" id="eventStepTabs" role="tablist">
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link active fw-semibold small" id="evStep1Tab" data-bs-toggle="pill" data-bs-target="#evStep1Pane" type="button" role="tab">
+                                1. Basics
+                            </button>
+                        </li>
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link fw-semibold small" id="evStep2Tab" data-bs-toggle="pill" data-bs-target="#evStep2Pane" type="button" role="tab">
+                                2. People
+                            </button>
+                        </li>
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link fw-semibold small" id="evStep3Tab" data-bs-toggle="pill" data-bs-target="#evStep3Pane" type="button" role="tab" onclick="refreshEventSummary()">
+                                3. Media &amp; Publishing
+                            </button>
+                        </li>
+                    </ul>
 
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">Target University <span class="text-danger">*</span></label>
-                            <select name="university_id" id="modal_university_id" class="form-select" required>
-                                <option value="all">All Universities</option>
-                                <?php foreach ($adminPrefixFullNames as $key => $name): ?>
-                                    <option value="<?= $key ?>"><?= htmlspecialchars($name) ?></option>
-                                <?php endforeach; ?>
-                            </select>
-                        </div>
-
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">Start Date <span class="text-danger">*</span></label>
-                            <input type="text" name="event_date" id="modal_event_date" class="form-control" required placeholder="Select Start Date">
-                        </div>
-
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">End Date</label>
-                            <input type="text" name="end_date" id="modal_end_date" class="form-control" placeholder="Select End Date (Optional for multi-day)">
-                        </div>
-
-                        <div class="col-md-4 mb-3">
-                            <label class="form-label text-dark font-w600">Start Time <span class="text-danger">*</span></label>
-                            <input type="time" name="start_time" id="modal_start_time" class="form-control" required>
-                        </div>
-
-                        <div class="col-md-4 mb-3">
-                            <label class="form-label text-dark font-w600">End Time <span class="text-danger">*</span></label>
-                            <input type="time" name="end_time" id="modal_end_time" class="form-control" required>
-                        </div>
-
-                        <div class="col-md-4 mb-3">
-                            <label class="form-label text-dark font-w600">Event Type</label>
-                            <input type="text" name="event_type" id="modal_event_type" class="form-control" placeholder="e.g. Workshop, Seminar">
-                        </div>
-
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">Venue <span class="text-danger">*</span></label>
-                            <input type="text" name="venue" id="modal_venue" class="form-control" required placeholder="Enter venue location">
-                        </div>
-
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">Coordinator / Host Name</label>
-                            <input type="text" name="coordinator" id="modal_coordinator" class="form-control" placeholder="e.g. Dr. Anil Kumar">
-                        </div>
-
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">Resource Person</label>
-                            <input type="text" name="resource_person" id="modal_resource_person" class="form-control" placeholder="Resource Person details">
-                        </div>
-
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">Organizer</label>
-                            <input type="text" name="organizer" id="modal_organizer" class="form-control" placeholder="Organizer details">
-                        </div>
-
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">Chief Patron</label>
-                            <input type="text" name="chief_patron" id="modal_chief_patron" class="form-control" placeholder="Chief Patron details">
-                        </div>
-
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">Patrons</label>
-                            <input type="text" name="patrons" id="modal_patrons" class="form-control" placeholder="Patrons details">
-                        </div>
-
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">Convener</label>
-                            <input type="text" name="convener" id="modal_convener" class="form-control" placeholder="Convener details">
-                        </div>
-
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">Organising Committee</label>
-                            <input type="text" name="organising_committee" id="modal_organising_committee" class="form-control" placeholder="Organising Committee details">
-                        </div>
-
-                        <div class="col-md-12 mb-3">
-                            <label class="form-label text-dark font-w600">Training Schedule</label>
-                            <textarea name="training_schedule" id="modal_training_schedule" class="form-control" rows="3" placeholder="Day 1 / Day 2 schedule details"></textarea>
-                        </div>
-
-                        <div class="col-md-12 mb-3">
-                            <label class="form-label text-dark font-w600">Registration Guidelines</label>
-                            <textarea name="registration_guidelines" id="modal_registration_guidelines" class="form-control" rows="2" placeholder="Registration rules / guidelines"></textarea>
-                        </div>
-
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">Visibility</label>
-                            <select name="visibility" id="modal_visibility" class="form-select">
-                                <option value="public">Public</option>
-                                <option value="university_only">University Only</option>
-                            </select>
-                        </div>
-
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">Status</label>
-                            <div class="form-control bg-light text-muted" id="modal_status_readonly" aria-readonly="true">
-                                Auto: Upcoming / Ongoing / Completed (computed from dates &amp; times)
+                    <div class="tab-content" id="eventStepContent">
+                        <!-- STEP 1: BASICS -->
+                        <div class="tab-pane fade show active" id="evStep1Pane" role="tabpanel" aria-labelledby="evStep1Tab">
+                            <div class="row">
+                                <div class="col-md-12 mb-3">
+                                    <label for="modal_title" class="form-label text-dark fw-semibold">Event Title <span class="text-danger">*</span></label>
+                                    <input type="text" name="title" id="modal_title" class="form-control" required value="<?= htmlspecialchars($formValues['title'] ?? '') ?>" placeholder="Enter event title">
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label for="modal_university_id" class="form-label text-dark fw-semibold">Target University <span class="text-danger">*</span></label>
+                                    <select name="university_id" id="modal_university_id" class="form-select" required>
+                                        <option value="all">All Universities</option>
+                                        <?php foreach ($adminPrefixFullNames as $key => $name): if ($key === 'all') continue; ?>
+                                            <option value="<?= htmlspecialchars($key) ?>" <?= (($formValues['university_id'] ?? $active_prefix) === $key) ? 'selected' : '' ?>><?= htmlspecialchars($name) ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label for="modal_event_type" class="form-label text-dark fw-semibold">Event Type</label>
+                                    <input type="text" name="event_type" id="modal_event_type" class="form-control" value="<?= htmlspecialchars($formValues['event_type'] ?? '') ?>" placeholder="e.g. Workshop, Seminar, Conference">
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label for="modal_event_date" class="form-label text-dark fw-semibold">Start Date <span class="text-danger">*</span></label>
+                                    <input type="text" name="event_date" id="modal_event_date" class="form-control" required value="<?= htmlspecialchars($formValues['event_date'] ?? '') ?>" placeholder="YYYY-MM-DD">
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label for="modal_end_date" class="form-label text-dark fw-semibold">End Date</label>
+                                    <input type="text" name="end_date" id="modal_end_date" class="form-control" value="<?= htmlspecialchars($formValues['end_date'] ?? '') ?>" placeholder="Same as Start Date if single-day">
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label for="modal_start_time" class="form-label text-dark fw-semibold">Start Time <span class="text-danger">*</span></label>
+                                    <input type="time" name="start_time" id="modal_start_time" class="form-control" required value="<?= htmlspecialchars($formValues['start_time'] ?? '') ?>">
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label for="modal_end_time" class="form-label text-dark fw-semibold">End Time <span class="text-danger">*</span></label>
+                                    <input type="time" name="end_time" id="modal_end_time" class="form-control" required value="<?= htmlspecialchars($formValues['end_time'] ?? '') ?>">
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label for="modal_venue" class="form-label text-dark fw-semibold">Venue <span class="text-danger">*</span></label>
+                                    <input type="text" name="venue" id="modal_venue" class="form-control" required value="<?= htmlspecialchars($formValues['venue'] ?? '') ?>" placeholder="Enter venue location">
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label text-dark fw-semibold">Status</label>
+                                    <div class="form-control bg-light text-muted" id="modal_status_readonly" aria-readonly="true">
+                                        Auto: Upcoming / Ongoing / Completed
+                                    </div>
+                                </div>
+                                <div class="col-md-12 mb-2">
+                                    <label for="modal_description" class="form-label text-dark fw-semibold">Event Description</label>
+                                    <textarea name="description" id="modal_description" class="form-control" rows="2" placeholder="Short summary of the event"><?= htmlspecialchars($formValues['description'] ?? '') ?></textarea>
+                                </div>
                             </div>
                         </div>
 
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">Banner / Image File</label>
-                            <input type="file" name="image" id="modal_image" class="form-control" accept="image/*">
-                            <div class="form-text">Optional. Max 10MB (JPG, PNG, WEBP)</div>
+                        <!-- STEP 2: PEOPLE -->
+                        <div class="tab-pane fade" id="evStep2Pane" role="tabpanel" aria-labelledby="evStep2Tab">
+                            <div class="row">
+                                <div class="col-md-6 mb-3">
+                                    <label for="modal_coordinator" class="form-label text-dark fw-semibold">Coordinator / Host Name</label>
+                                    <input type="text" name="coordinator" id="modal_coordinator" class="form-control" value="<?= htmlspecialchars($formValues['coordinator'] ?? '') ?>" placeholder="e.g. Dr. Anil Kumar">
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label for="modal_resource_person" class="form-label text-dark fw-semibold">Resource Person(s)</label>
+                                    <input type="text" name="resource_person" id="modal_resource_person" class="form-control" value="<?= htmlspecialchars($formValues['resource_person'] ?? '') ?>" placeholder="Speakers / Resource persons">
+                                </div>
+                                <div class="col-md-12 mb-3">
+                                    <label for="modal_organizer" class="form-label text-dark fw-semibold">Organizer</label>
+                                    <input type="text" name="organizer" id="modal_organizer" class="form-control" value="<?= htmlspecialchars($formValues['organizer'] ?? '') ?>" placeholder="Organizing department or school">
+                                </div>
+                            </div>
+
+                            <details class="border rounded p-3 bg-light">
+                                <summary class="fw-semibold text-dark" style="cursor: pointer;">Optional details (Patrons, Convener &amp; Committee)</summary>
+                                <div class="row mt-3">
+                                    <div class="col-md-6 mb-3">
+                                        <label for="modal_chief_patron" class="form-label text-dark fw-semibold">Chief Patron</label>
+                                        <input type="text" name="chief_patron" id="modal_chief_patron" class="form-control" value="<?= htmlspecialchars($formValues['chief_patron'] ?? '') ?>">
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label for="modal_patrons" class="form-label text-dark fw-semibold">Patrons</label>
+                                        <input type="text" name="patrons" id="modal_patrons" class="form-control" value="<?= htmlspecialchars($formValues['patrons'] ?? '') ?>">
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label for="modal_convener" class="form-label text-dark fw-semibold">Convener</label>
+                                        <input type="text" name="convener" id="modal_convener" class="form-control" value="<?= htmlspecialchars($formValues['convener'] ?? '') ?>">
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label for="modal_organising_committee" class="form-label text-dark fw-semibold">Organising Committee</label>
+                                        <input type="text" name="organising_committee" id="modal_organising_committee" class="form-control" value="<?= htmlspecialchars($formValues['organising_committee'] ?? '') ?>">
+                                    </div>
+                                </div>
+                            </details>
                         </div>
 
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">Registration QR Code Image</label>
-                            <input type="file" name="qr_code_image" id="modal_qr_code_image" class="form-control" accept="image/*">
-                            <div class="form-text">Optional. Max 10MB (JPG, PNG, WEBP)</div>
-                        </div>
+                        <!-- STEP 3: MEDIA & PUBLISHING -->
+                        <div class="tab-pane fade" id="evStep3Pane" role="tabpanel" aria-labelledby="evStep3Tab">
+                            <div class="row">
+                                <div class="col-md-6 mb-3">
+                                    <label for="modal_image" class="form-label text-dark fw-semibold">Banner / Image File</label>
+                                    <div id="existingBannerPreview" class="d-none mb-2 p-2 border rounded bg-light">
+                                        <img id="existingBannerImg" src="" alt="Current banner" style="max-height: 90px; max-width: 100%; border-radius: 6px; display: block;">
+                                        <div class="form-check mt-2">
+                                            <input class="form-check-input" type="checkbox" name="remove_image" value="1" id="remove_image_cb">
+                                            <label class="form-check-label small text-danger fw-semibold" for="remove_image_cb">Remove current banner</label>
+                                        </div>
+                                    </div>
+                                    <input type="file" name="image" id="modal_image" class="form-control" accept="image/*">
+                                    <div class="form-text">Optional. Max 10MB (JPG, PNG, WEBP). Upload replaces current image.</div>
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label for="modal_qr_code_image" class="form-label text-dark fw-semibold">Registration QR Code Image</label>
+                                    <div id="existingQrPreview" class="d-none mb-2 p-2 border rounded bg-light">
+                                        <img id="existingQrImg" src="" alt="Current QR code" style="max-height: 90px; max-width: 100%; border-radius: 6px; display: block;">
+                                        <div class="form-check mt-2">
+                                            <input class="form-check-input" type="checkbox" name="remove_qr_code" value="1" id="remove_qr_cb">
+                                            <label class="form-check-label small text-danger fw-semibold" for="remove_qr_cb">Remove current QR code</label>
+                                        </div>
+                                    </div>
+                                    <input type="file" name="qr_code_image" id="modal_qr_code_image" class="form-control" accept="image/*">
+                                    <div class="form-text">Optional. Max 5MB (JPG, PNG, WEBP).</div>
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label for="modal_training_schedule" class="form-label text-dark fw-semibold">Training Schedule</label>
+                                    <textarea name="training_schedule" id="modal_training_schedule" class="form-control" rows="2" placeholder="Day 1 / Day 2 schedule"><?= htmlspecialchars($formValues['training_schedule'] ?? '') ?></textarea>
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label for="modal_registration_guidelines" class="form-label text-dark fw-semibold">Registration Guidelines</label>
+                                    <textarea name="registration_guidelines" id="modal_registration_guidelines" class="form-control" rows="2" placeholder="Registration rules / instructions"><?= htmlspecialchars($formValues['registration_guidelines'] ?? '') ?></textarea>
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label for="modal_visibility" class="form-label text-dark fw-semibold">Visibility</label>
+                                    <select name="visibility" id="modal_visibility" class="form-select">
+                                        <option value="public" <?= (($formValues['visibility'] ?? 'public') === 'public') ? 'selected' : '' ?>>Public</option>
+                                        <option value="university_only" <?= (($formValues['visibility'] ?? '') === 'university_only') ? 'selected' : '' ?>>University Only</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6 mb-3 d-flex align-items-center">
+                                    <div class="form-check form-switch mt-4">
+                                        <input class="form-check-input" type="checkbox" name="publish_status" id="modal_publish_status" <?= (!isset($formValues['title']) || !empty($formValues['publish_status'])) ? 'checked' : '' ?>>
+                                        <label class="form-check-label text-dark fw-semibold" for="modal_publish_status">Publish to public website</label>
+                                    </div>
+                                </div>
+                            </div>
 
-                        <div class="col-md-6 mb-3 d-flex align-items-center">
-                            <div class="form-check form-switch mt-4">
-                                <input class="form-check-input" type="checkbox" name="publish_status" id="modal_publish_status" checked>
-                                <label class="form-check-label text-dark font-w600" for="modal_publish_status">Publish Immediately</label>
+                            <!-- Pre-save Summary Box -->
+                            <div class="alert alert-light border small mb-0" id="eventReviewSummary">
+                                <strong class="d-block mb-1 text-primary"><i class="fa-solid fa-clipboard-check me-1" aria-hidden="true"></i>Summary before saving</strong>
+                                <div id="eventSummaryText" class="text-dark">Fill in Step 1 Basics to preview your event summary here.</div>
                             </div>
                         </div>
                     </div>
                 </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button>
-                    <button type="submit" class="btn btn-pages-primary" id="modalSubmitBtn" data-loading-text="Saving...">Save Event</button>
+                <div class="modal-footer d-flex justify-content-between">
+                    <div>
+                        <button type="button" class="btn btn-outline-secondary btn-sm d-none" id="evPrevStepBtn" onclick="goEventStep(-1)">&larr; Back</button>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button>
+                        <button type="button" class="btn btn-outline-primary" id="evNextStepBtn" onclick="goEventStep(1)">Next &rarr;</button>
+                        <button type="submit" class="btn btn-pages-primary" id="modalSubmitBtn" data-loading-text="Saving...">Save Event</button>
+                    </div>
                 </div>
             </form>
         </div>
@@ -773,26 +854,98 @@ include 'loader.php';
     const modalSubmitBtn = document.getElementById('modalSubmitBtn');
     const modalForm      = document.getElementById('modalForm');
     const defaultActiveInstitute = "<?= htmlspecialchars($active_prefix ?: 'all', ENT_QUOTES, 'UTF-8') ?>";
+    const stepTabIds = ['evStep1Tab', 'evStep2Tab', 'evStep3Tab'];
+    let currentEvStep = 0;
 
-    // Prepare clean form on Add click
-    document.getElementById('addNewBtn').addEventListener('click', function() {
-        modalForm.reset();
-        document.getElementById('modal_edit_id').value = '';
-        document.getElementById('modal_university_id').value = defaultActiveInstitute;
-        const roStatus = document.getElementById('modal_status_readonly');
-        if (roStatus) roStatus.textContent = 'Auto: Upcoming / Ongoing / Completed (computed from dates & times)';
-        modalTitle.innerText = 'Event Registration Form';
-        modalSubmitBtn.innerText = 'Save Event';
-        document.getElementById('modal_publish_status').checked = true;
+    function showEventStep(idx) {
+        currentEvStep = Math.max(0, Math.min(2, idx));
+        const tabBtn = document.getElementById(stepTabIds[currentEvStep]);
+        if (tabBtn && window.bootstrap && bootstrap.Tab) {
+            bootstrap.Tab.getOrCreateInstance(tabBtn).show();
+        }
+        const prevBtn = document.getElementById('evPrevStepBtn');
+        const nextBtn = document.getElementById('evNextStepBtn');
+        if (prevBtn) prevBtn.classList.toggle('d-none', currentEvStep === 0);
+        if (nextBtn) nextBtn.classList.toggle('d-none', currentEvStep === 2);
+        if (currentEvStep === 2) refreshEventSummary();
+    }
+
+    function goEventStep(delta) {
+        showEventStep(currentEvStep + delta);
+    }
+
+    stepTabIds.forEach((id, idx) => {
+        const el = document.getElementById(id);
+        if (el) {
+            el.addEventListener('shown.bs.tab', () => {
+                currentEvStep = idx;
+                const prevBtn = document.getElementById('evPrevStepBtn');
+                const nextBtn = document.getElementById('evNextStepBtn');
+                if (prevBtn) prevBtn.classList.toggle('d-none', idx === 0);
+                if (nextBtn) nextBtn.classList.toggle('d-none', idx === 2);
+                if (idx === 2) refreshEventSummary();
+            });
+        }
     });
 
-    function editEvent(row) {
-        modalForm.reset();
-        modalTitle.innerText = 'Edit Calendar Event';
-        modalSubmitBtn.innerText = 'Update Event';
+    function refreshEventSummary() {
+        const box = document.getElementById('eventSummaryText');
+        if (!box) return;
+        const t = document.getElementById('modal_title').value.trim() || '(Untitled)';
+        const sd = document.getElementById('modal_event_date').value.trim() || '—';
+        const ed = document.getElementById('modal_end_date').value.trim() || sd;
+        const st = document.getElementById('modal_start_time').value || '—';
+        const et = document.getElementById('modal_end_time').value || '—';
+        const vn = document.getElementById('modal_venue').value.trim() || '—';
+        const uniSel = document.getElementById('modal_university_id');
+        const uniTxt = uniSel ? uniSel.options[uniSel.selectedIndex]?.text : '';
+        const pub = document.getElementById('modal_publish_status').checked ? 'Published' : 'Draft';
+        box.textContent = `${t} | ${sd}${ed && ed !== sd ? ' to ' + ed : ''} (${st} – ${et}) | Venue: ${vn} | ${uniTxt} | ${pub}`;
+    }
 
-        document.getElementById('modal_edit_id').value = row.id;
-        document.getElementById('modal_title').value = row.title || '';
+    if (modalForm) {
+        modalForm._customValidate = function (showErr) {
+            const sdEl = document.getElementById('modal_event_date');
+            const edEl = document.getElementById('modal_end_date');
+            const stEl = document.getElementById('modal_start_time');
+            const etEl = document.getElementById('modal_end_time');
+            const sd = (sdEl?.value || '').trim();
+            const ed = (edEl?.value || '').trim() || sd;
+            const st = (stEl?.value || '').trim();
+            const et = (etEl?.value || '').trim();
+            if (sd && ed && ed < sd) {
+                showErr(edEl, 'End Date cannot be earlier than Start Date.');
+                showEventStep(0);
+                return false;
+            }
+            if (sd && ed === sd && st && et && et <= st) {
+                showErr(etEl, 'End Time must be after Start Time.');
+                showEventStep(0);
+                return false;
+            }
+            return true;
+        };
+    }
+
+    function setMediaPreview(wrapperId, imgId, cbId, relPath) {
+        const wrap = document.getElementById(wrapperId);
+        const img = document.getElementById(imgId);
+        const cb = document.getElementById(cbId);
+        if (!wrap || !img) return;
+        if (cb) cb.checked = false;
+        if (relPath) {
+            img.src = '../' + relPath.replace(/^\/+/, '');
+            wrap.classList.remove('d-none');
+        } else {
+            img.src = '';
+            wrap.classList.add('d-none');
+        }
+    }
+
+    function populateEventFields(row, isDuplicate) {
+        modalForm.reset();
+        document.getElementById('modal_edit_id').value = isDuplicate ? '' : (row.id || '');
+        document.getElementById('modal_title').value = isDuplicate ? ((row.title || 'Event') + ' (Copy)') : (row.title || '');
         document.getElementById('modal_description').value = row.description || '';
         document.getElementById('modal_university_id').value = row.university_id || defaultActiveInstitute;
         document.getElementById('modal_event_date').value = row.event_date || '';
@@ -811,12 +964,43 @@ include 'loader.php';
         document.getElementById('modal_registration_guidelines').value = row.registration_guidelines || '';
         document.getElementById('modal_training_schedule').value = row.training_schedule || '';
         document.getElementById('modal_visibility').value = row.visibility || 'public';
+        document.getElementById('modal_publish_status').checked = isDuplicate ? false : (row.publish_status == 1);
+
         const roStatus = document.getElementById('modal_status_readonly');
         if (roStatus) {
             const st = row.status ? (row.status.charAt(0).toUpperCase() + row.status.slice(1)) : 'Upcoming';
-            roStatus.textContent = 'Auto: ' + st + ' (computed from dates & times)';
+            roStatus.textContent = isDuplicate ? 'Auto: Upcoming / Ongoing / Completed' : ('Auto: ' + st + ' (computed from dates & times)');
         }
-        document.getElementById('modal_publish_status').checked = (row.publish_status == 1);
+        setMediaPreview('existingBannerPreview', 'existingBannerImg', 'remove_image_cb', isDuplicate ? null : row.image);
+        setMediaPreview('existingQrPreview', 'existingQrImg', 'remove_qr_cb', isDuplicate ? null : row.qr_code_image);
+        showEventStep(0);
+    }
+
+    // Prepare clean form on Add click
+    document.getElementById('addNewBtn').addEventListener('click', function() {
+        modalForm.reset();
+        document.getElementById('modal_edit_id').value = '';
+        document.getElementById('modal_university_id').value = defaultActiveInstitute;
+        const roStatus = document.getElementById('modal_status_readonly');
+        if (roStatus) roStatus.textContent = 'Auto: Upcoming / Ongoing / Completed';
+        setMediaPreview('existingBannerPreview', 'existingBannerImg', 'remove_image_cb', null);
+        setMediaPreview('existingQrPreview', 'existingQrImg', 'remove_qr_cb', null);
+        modalTitle.innerText = 'Add Calendar Event';
+        modalSubmitBtn.innerText = 'Save Event';
+        document.getElementById('modal_publish_status').checked = true;
+        showEventStep(0);
+    });
+
+    function editEvent(row) {
+        modalTitle.innerText = 'Edit Calendar Event';
+        modalSubmitBtn.innerText = 'Update Event';
+        populateEventFields(row, false);
+    }
+
+    function duplicateEvent(row) {
+        modalTitle.innerText = 'Duplicate Calendar Event';
+        modalSubmitBtn.innerText = 'Save Copy';
+        populateEventFields(row, true);
     }
 
     <?php if ($reopenModal): ?>

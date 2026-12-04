@@ -73,6 +73,59 @@ try {
     // ignore database create errors
 }
 
+// 1b. HANDLE REORDER ACTION (POST + CSRF)
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'reorder') {
+    header('Content-Type: application/json; charset=UTF-8');
+    try {
+        requireCsrfPost();
+        $orderedIds = $_POST['order'] ?? [];
+        if (is_string($orderedIds)) {
+            $decoded = json_decode($orderedIds, true);
+            $orderedIds = is_array($decoded) ? $decoded : explode(',', $orderedIds);
+        }
+        $ids = is_array($orderedIds) ? array_values(array_unique(array_filter(array_map('intval', $orderedIds), function ($v) { return $v > 0; }))) : [];
+        if (empty($ids)) {
+            throw new RuntimeException("No ticker items received.");
+        }
+        $baseOffset = max(0, (int)($_POST['offset'] ?? 0));
+        $pdo->beginTransaction();
+        $upd = $pdo->prepare("UPDATE `announcements` SET sort_order = :ord WHERE id = :id");
+        $pos = 1;
+        foreach ($ids as $aid) {
+            $upd->execute([':ord' => $baseOffset + $pos, ':id' => $aid]);
+            $pos++;
+        }
+        $pdo->commit();
+        echo json_encode(['ok' => true, 'message' => 'Ticker order saved.']);
+        exit;
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        http_response_code($e instanceof PDOException ? 500 : 400);
+        echo json_encode(['ok' => false, 'message' => $e instanceof PDOException ? 'Could not save ticker order.' : $e->getMessage()]);
+        exit;
+    }
+}
+
+// 1c. HANDLE INLINE ACTIVE/INACTIVE TOGGLE (POST + CSRF)
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'toggle_active') {
+    try {
+        requireCsrfPost();
+        $toggleId = filter_var($_POST['toggle_id'] ?? null, FILTER_VALIDATE_INT);
+        $newState = ((int)($_POST['new_state'] ?? 0)) === 1 ? 1 : 0;
+        if (!$toggleId || $toggleId <= 0) {
+            throw new RuntimeException('Invalid headline selected.');
+        }
+        $stmt = $pdo->prepare("UPDATE `announcements` SET is_active = :st WHERE id = :id");
+        $stmt->execute([':st' => $newState, ':id' => $toggleId]);
+        setFlash('success', $newState ? 'Headline set to Active (now shown in ticker).' : 'Headline set to Inactive (hidden from ticker).');
+        adminRedirect();
+    } catch (PDOException $e) {
+        $error = logAndFriendlyDbError($e, 'announcements_toggle', 'Could not update headline status.');
+    } catch (RuntimeException $e) {
+        $error = $e->getMessage();
+    }
+}
+
 // 1. HANDLE DELETE ACTION (POST ONLY with CSRF validation)
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'delete') {
     try {
@@ -98,7 +151,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
 }
 
 // 3. HANDLE FORM SUBMISSIONS (ADD OR EDIT)
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !== 'delete') {
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] ?? '', ['delete', 'reorder', 'toggle_active'], true)) {
     $formValues = [
         'edit_id' => trim($_POST['edit_id'] ?? ''),
         'title' => trim($_POST['title'] ?? ''),
@@ -179,7 +232,7 @@ try {
     $page = min($pg['page'], $total_pages);
     $offset = ($page - 1) * $pg['per_page'];
 
-    $stmt = $pdo->prepare("SELECT * FROM `announcements` $whereSql ORDER BY id DESC LIMIT :limit OFFSET :offset");
+    $stmt = $pdo->prepare("SELECT * FROM `announcements` $whereSql ORDER BY sort_order ASC, id DESC LIMIT :limit OFFSET :offset");
     $stmt->bindValue(':limit', $pg['per_page'], PDO::PARAM_INT);
     $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
     foreach ($binds as $k => $v) {
@@ -190,6 +243,34 @@ try {
 } catch (PDOException $e) {
     $error = $error !== '' ? $error : logAndFriendlyDbError($e, 'announcements_fetch', 'Could not load announcements.');
 }
+
+// Fetch active ticker items for Live Preview + Events for Link Helper dropdown
+$liveTickerItems = [];
+$eventLinkOptions = [];
+try {
+    $liveTickerItems = $pdo->query("SELECT title, link FROM `announcements` WHERE is_active = 1 ORDER BY sort_order ASC, id DESC LIMIT 12")->fetchAll(PDO::FETCH_ASSOC);
+} catch (PDOException $e) {
+    error_log('ticker_preview_fetch: ' . $e->getMessage());
+}
+try {
+    $eventLinkOptions = $pdo->query("SELECT id, title, start_date FROM `events` ORDER BY start_date DESC, id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC);
+} catch (PDOException $e) {
+    error_log('ticker_events_fetch: ' . $e->getMessage());
+}
+
+$publicPageOptions = [
+    'events.php' => 'Events Calendar Page (events.php)',
+    'conferences.php' => 'Conferences & Workshops (conferences.php)',
+    'publications-reports.php' => 'Publications & Reports (publications-reports.php)',
+    'patents-innovations.php' => 'Patents & Innovations (patents-innovations.php)',
+    'webinars.php' => 'Webinars & Seminars (webinars.php)',
+    'internships.php' => 'Internships & Fellowships (internships.php)',
+    'research-infrastructure.php' => 'Research Infrastructure (research-infrastructure.php)',
+    'collaborations.php' => 'Collaborations (collaborations.php)',
+    'team.php' => 'Team Members (team.php)',
+    'gallery-1.php' => 'Photo Gallery (gallery-1.php)',
+    'index.php' => 'Homepage (index.php)'
+];
 
 ?>
 <?php include 'nav_header.php'; ?>
@@ -210,6 +291,34 @@ try {
             );
             renderFlashMessages($error);
             ?>
+
+            <style>
+                .ticker-preview-bar { background: #1e293b; color: #fff; border-radius: 10px; padding: 10px 16px; display: flex; align-items: center; gap: 14px; overflow: hidden; margin-bottom: 16px; }
+                .ticker-preview-label { background: #dc2626; color: #fff; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; padding: 4px 10px; border-radius: 6px; white-space: nowrap; }
+                .ticker-preview-viewport { flex: 1; overflow: hidden; white-space: nowrap; position: relative; }
+                .ticker-preview-track { display: inline-block; padding-left: 100%; animation: tickerScrollDemo 26s linear infinite; font-size: 0.88rem; }
+                .ticker-preview-bar:hover .ticker-preview-track { animation-play-state: paused; }
+                @keyframes tickerScrollDemo { 0% { transform: translateX(0); } 100% { transform: translateX(-100%); } }
+            </style>
+
+            <!-- Live Scrolling Ticker Preview -->
+            <div class="ticker-preview-bar" aria-label="Live homepage ticker preview">
+                <span class="ticker-preview-label"><i class="fa-solid fa-tower-broadcast me-1" aria-hidden="true"></i> Live Preview</span>
+                <div class="ticker-preview-viewport">
+                    <div class="ticker-preview-track" id="liveTickerTrack">
+                        <?php if (!empty($liveTickerItems)): ?>
+                            <?php foreach ($liveTickerItems as $idx => $lt): ?>
+                                <span class="me-4">
+                                    <?= $idx > 0 ? '<span class="text-warning me-3">&bull;</span>' : '' ?>
+                                    <?= htmlspecialchars($lt['title']) ?>
+                                </span>
+                            <?php endforeach; ?>
+                        <?php else: ?>
+                            <span class="text-white-50">No active headlines right now. Activate or add a headline below to preview it here.</span>
+                        <?php endif; ?>
+                    </div>
+                </div>
+            </div>
 
             <div class="card pages-card">
                 <?php
@@ -246,19 +355,24 @@ try {
                         <table class="table pages-table pages-table-mobile align-middle mb-0">
                             <thead>
                                 <tr>
-                                    <th style="width: 55px;">S.No</th>
+                                    <th style="width: 90px;">Order</th>
                                     <th>Message / Headline</th>
                                     <th>Link Target</th>
-                                    <th style="width: 110px;">Status</th>
+                                    <th style="width: 125px;">Status (Click)</th>
                                     <th style="width: 130px; text-align: right;">Actions</th>
                                 </tr>
                             </thead>
-                            <tbody>
+                            <tbody id="announcementsTableBody" data-offset="<?= (int)$offset ?>">
                                 <?php $sno = $offset + 1; foreach ($announcements as $a):
                                     $jsonAnn = json_encode($a, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
                                 ?>
-                                <tr>
-                                    <td data-label="S.No"><span class="pages-index-badge"><?= $sno++ ?></span></td>
+                                <tr draggable="true" data-row-id="<?= (int)$a['id'] ?>">
+                                    <td data-label="Order">
+                                        <div class="d-inline-flex align-items-center gap-1">
+                                            <span class="drag-handle px-1" title="Drag row to reorder" aria-label="Drag to reorder"><i class="fa-solid fa-grip-vertical" aria-hidden="true"></i></span>
+                                            <span class="pages-index-badge ticker-order-badge"><?= $sno++ ?></span>
+                                        </div>
+                                    </td>
                                     <td data-label="Headline"><strong class="text-dark"><?= htmlspecialchars($a['title']) ?></strong></td>
                                     <td data-label="Link">
                                         <?php 
@@ -275,9 +389,17 @@ try {
                                         <?php endif; ?>
                                     </td>
                                     <td data-label="Status">
-                                        <span class="badge <?= $a['is_active'] ? 'badge-aa-active' : 'badge-aa-inactive' ?>">
-                                            <?= $a['is_active'] ? 'Active' : 'Inactive' ?>
-                                        </span>
+                                        <form method="POST" action="<?= htmlspecialchars($cleanActionUrl) ?>" class="d-inline">
+                                            <?= csrfHiddenInput() ?>
+                                            <input type="hidden" name="action" value="toggle_active">
+                                            <input type="hidden" name="toggle_id" value="<?= (int)$a['id'] ?>">
+                                            <input type="hidden" name="new_state" value="<?= $a['is_active'] ? '0' : '1' ?>">
+                                            <button type="submit" class="btn btn-sm p-0 border-0 bg-transparent" data-bs-toggle="tooltip" title="Click to toggle Active / Inactive" aria-label="Toggle status for <?= htmlspecialchars(mb_substr($a['title'], 0, 40)) ?>">
+                                                <span class="badge <?= $a['is_active'] ? 'badge-aa-active' : 'badge-aa-inactive' ?>">
+                                                    <i class="fa-solid <?= $a['is_active'] ? 'fa-toggle-on' : 'fa-toggle-off' ?> me-1" aria-hidden="true"></i><?= $a['is_active'] ? 'Active' : 'Inactive' ?>
+                                                </span>
+                                            </button>
+                                        </form>
                                     </td>
                                     <td data-label="Actions" class="text-end">
                                         <div class="pages-row-actions">
@@ -323,12 +445,49 @@ try {
                 <div class="modal-body">
                     <div class="mb-3">
                         <label for="title" class="form-label fw-semibold text-dark">Announcement Text <span class="text-danger">*</span></label>
-                        <textarea name="title" id="title" class="form-control" rows="3" placeholder="Enter headline text to show on homepage" required><?= htmlspecialchars($formValues['title']) ?></textarea>
+                        <textarea name="title" id="title" class="form-control" rows="3" placeholder="Enter headline text to show on homepage" required oninput="updateModalTickerPreview()"><?= htmlspecialchars($formValues['title']) ?></textarea>
+                        <div class="mt-2 p-2 rounded bg-dark text-white small d-flex align-items-center gap-2">
+                            <span class="badge bg-danger">Preview</span>
+                            <span id="modalTickerLivePreview" class="text-truncate">Your headline will appear here...</span>
+                        </div>
                     </div>
                     <div class="mb-3">
-                        <label for="link" class="form-label fw-semibold text-dark">Link Path / URL</label>
-                        <input type="text" name="link" id="link" class="form-control" value="<?= htmlspecialchars($formValues['link']) ?>" placeholder="e.g. event-detail.php?id=5 or https://...">
-                        <div class="form-text text-muted">Optional. Leave empty if the announcement shouldn't be clickable.</div>
+                        <label for="link_type" class="form-label fw-semibold text-dark">Link to</label>
+                        <select id="link_type" class="form-select mb-2" onchange="onLinkTypeChange()">
+                            <option value="none">None (display text only)</option>
+                            <option value="event">An event (from Event Calendar)</option>
+                            <option value="page">A site page</option>
+                            <option value="custom">Custom URL or relative path</option>
+                        </select>
+
+                        <div id="linkEventWrap" class="d-none">
+                            <label for="link_event_id" class="form-label small text-muted mb-1">Choose Event</label>
+                            <select id="link_event_id" class="form-select" onchange="syncLinkValue()">
+                                <option value="">-- Select an event --</option>
+                                <?php foreach ($eventLinkOptions as $evOpt): ?>
+                                    <option value="event-detail.php?id=<?= (int)$evOpt['id'] ?>">
+                                        <?= htmlspecialchars($evOpt['title']) ?><?= !empty($evOpt['start_date']) ? ' (' . htmlspecialchars($evOpt['start_date']) . ')' : '' ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+
+                        <div id="linkPageWrap" class="d-none">
+                            <label for="link_page_path" class="form-label small text-muted mb-1">Choose Public Page</label>
+                            <select id="link_page_path" class="form-select" onchange="syncLinkValue()">
+                                <option value="">-- Select a page --</option>
+                                <?php foreach ($publicPageOptions as $pUrl => $pLabel): ?>
+                                    <option value="<?= htmlspecialchars($pUrl) ?>"><?= htmlspecialchars($pLabel) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+
+                        <div id="linkCustomWrap" class="d-none">
+                            <label for="link_custom" class="form-label small text-muted mb-1">Custom URL or Path</label>
+                            <input type="text" id="link_custom" class="form-control" placeholder="e.g. https://anrf.gov.in/... or custom-page.php" oninput="syncLinkValue()">
+                        </div>
+
+                        <input type="hidden" name="link" id="link" value="<?= htmlspecialchars($formValues['link']) ?>">
                     </div>
                     <div class="mb-3 form-check form-switch" style="padding-left: 2.5em;">
                         <input type="checkbox" name="is_active" id="is_active" class="form-check-input" value="1" <?= $formValues['is_active'] ? 'checked' : '' ?>>
@@ -351,23 +510,102 @@ try {
 
 <script>
     var announcementModal;
+    var TICKER_CSRF = <?= json_encode(ensureCsrfToken()) ?>;
+
+    function updateModalTickerPreview() {
+        var el = document.getElementById('modalTickerLivePreview');
+        var val = (document.getElementById('title').value || '').trim();
+        if (el) el.textContent = val || 'Your headline will appear here...';
+    }
+
+    function onLinkTypeChange() {
+        var t = document.getElementById('link_type').value;
+        document.getElementById('linkEventWrap').classList.toggle('d-none', t !== 'event');
+        document.getElementById('linkPageWrap').classList.toggle('d-none', t !== 'page');
+        document.getElementById('linkCustomWrap').classList.toggle('d-none', t !== 'custom');
+        syncLinkValue();
+    }
+
+    function syncLinkValue() {
+        var t = document.getElementById('link_type').value;
+        var out = '';
+        if (t === 'event') out = document.getElementById('link_event_id').value || '';
+        else if (t === 'page') out = document.getElementById('link_page_path').value || '';
+        else if (t === 'custom') out = (document.getElementById('link_custom').value || '').trim();
+        document.getElementById('link').value = out;
+    }
+
+    function applyLinkToControls(linkVal) {
+        var v = (linkVal || '').trim();
+        document.getElementById('link_event_id').value = '';
+        document.getElementById('link_page_path').value = '';
+        document.getElementById('link_custom').value = '';
+        if (!v) {
+            document.getElementById('link_type').value = 'none';
+        } else {
+            var evSel = document.getElementById('link_event_id');
+            var pgSel = document.getElementById('link_page_path');
+            var matchedEvent = Array.from(evSel.options).some(function (o) { return o.value === v; });
+            var matchedPage = Array.from(pgSel.options).some(function (o) { return o.value === v; });
+            if (matchedEvent) {
+                document.getElementById('link_type').value = 'event';
+                evSel.value = v;
+            } else if (matchedPage) {
+                document.getElementById('link_type').value = 'page';
+                pgSel.value = v;
+            } else {
+                document.getElementById('link_type').value = 'custom';
+                document.getElementById('link_custom').value = v;
+            }
+        }
+        onLinkTypeChange();
+    }
+
+    function saveTickerOrder(orderedIds) {
+        var tbody = document.getElementById('announcementsTableBody');
+        var offset = tbody ? parseInt(tbody.getAttribute('data-offset') || '0', 10) : 0;
+        var rows = tbody ? Array.from(tbody.querySelectorAll('tr[data-row-id]')) : [];
+        rows.forEach(function (r, idx) {
+            var b = r.querySelector('.ticker-order-badge');
+            if (b) b.textContent = String(offset + idx + 1);
+        });
+
+        var fd = new FormData();
+        fd.append('csrf_token', TICKER_CSRF);
+        fd.append('action', 'reorder');
+        fd.append('offset', String(offset));
+        orderedIds.forEach(function (id) { fd.append('order[]', id); });
+
+        fetch(<?= json_encode($cleanActionUrl) ?>, {
+            method: 'POST',
+            body: fd,
+            credentials: 'same-origin'
+        }).catch(function () {});
+    }
+
     document.addEventListener("DOMContentLoaded", function() {
         var modalElem = document.getElementById('announcementModal');
         if (modalElem) {
             announcementModal = new bootstrap.Modal(modalElem);
+            applyLinkToControls(document.getElementById('link').value);
+            updateModalTickerPreview();
             <?php if ($reopenModal): ?>
             announcementModal.show();
             <?php endif; ?>
+        }
+        if (window.PagesUI && typeof window.PagesUI.initDragReorder === 'function') {
+            window.PagesUI.initDragReorder('#announcementsTableBody', saveTickerOrder);
         }
     });
 
     function openAddModal() {
         document.getElementById('edit_id').value = '';
         document.getElementById('title').value = '';
-        document.getElementById('link').value = '';
         document.getElementById('is_active').checked = true;
-        document.getElementById('modalTitle').innerText = 'Add Announcement';
-        document.getElementById('modalSubmitBtn').innerText = 'Save Announcement';
+        applyLinkToControls('');
+        updateModalTickerPreview();
+        document.getElementById('modalTitle').innerText = 'Add News Ticker Headline';
+        document.getElementById('modalSubmitBtn').innerText = 'Save Headline';
         if (announcementModal) announcementModal.show();
     }
 
@@ -375,10 +613,11 @@ try {
         if (!ann) return;
         document.getElementById('edit_id').value = ann.id || '';
         document.getElementById('title').value = ann.title || '';
-        document.getElementById('link').value = ann.link || '';
         document.getElementById('is_active').checked = (ann.is_active == 1 || ann.is_active === '1');
-        document.getElementById('modalTitle').innerText = 'Edit Announcement';
-        document.getElementById('modalSubmitBtn').innerText = 'Update Announcement';
+        applyLinkToControls(ann.link || '');
+        updateModalTickerPreview();
+        document.getElementById('modalTitle').innerText = 'Edit News Ticker Headline';
+        document.getElementById('modalSubmitBtn').innerText = 'Update Headline';
         if (announcementModal) announcementModal.show();
     }
 

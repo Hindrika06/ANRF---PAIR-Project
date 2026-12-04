@@ -5,6 +5,7 @@ require_once 'includes/csrf.php';
 require_once 'includes/flash.php';
 require_once 'includes/list_toolbar.php';
 require_once 'includes/empty_state.php';
+require_once 'includes/upload_helper.php';
 
 // Auth Guard: Only Super Admin can access team management
 if (!isSuperAdmin()) {
@@ -43,6 +44,39 @@ try {
     $hasTeamApprovalCol = false;
 }
 
+// 1b. HANDLE DRAG-TO-REORDER ACTION (POST + CSRF)
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'reorder') {
+    header('Content-Type: application/json; charset=UTF-8');
+    try {
+        requireCsrfPost();
+        $orderedIds = $_POST['order'] ?? [];
+        if (is_string($orderedIds)) {
+            $decoded = json_decode($orderedIds, true);
+            $orderedIds = is_array($decoded) ? $decoded : explode(',', $orderedIds);
+        }
+        $ids = is_array($orderedIds) ? array_values(array_unique(array_filter(array_map('intval', $orderedIds), function ($v) { return $v > 0; }))) : [];
+        if (empty($ids)) {
+            throw new RuntimeException("No team member order received.");
+        }
+        $baseOffset = max(0, (int)($_POST['offset'] ?? 0));
+        $pdo->beginTransaction();
+        $upd = $pdo->prepare("UPDATE `team` SET display_order = :ord WHERE id = :id");
+        $pos = 1;
+        foreach ($ids as $tid) {
+            $upd->execute([':ord' => $baseOffset + $pos, ':id' => $tid]);
+            $pos++;
+        }
+        $pdo->commit();
+        echo json_encode(['ok' => true, 'message' => 'Team order saved.']);
+        exit;
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        http_response_code($e instanceof PDOException ? 500 : 400);
+        echo json_encode(['ok' => false, 'message' => $e instanceof PDOException ? 'Could not save team order.' : $e->getMessage()]);
+        exit;
+    }
+}
+
 // 1. HANDLE DELETE ACTION (POST ONLY with CSRF validation)
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'delete') {
     try {
@@ -73,7 +107,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
 }
 
 // 3. HANDLE FORM SUBMISSIONS (ADD OR UPDATE)
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !== 'delete') {
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] ?? '', ['delete', 'reorder'], true)) {
     $newUploadedPath = null;
     $formValues = [
         'edit_id' => trim($_POST['edit_id'] ?? ''),
@@ -112,51 +146,41 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !=
         $status         = $rawStatus;
         $edit_id        = !empty($formValues['edit_id']) ? (int)$formValues['edit_id'] : null;
 
+        $removePhoto    = !empty($_POST['remove_photo']) && $edit_id;
+
         if ($full_name === '' || $designation === '') {
             $error = 'Full Name and Designation are required.';
             $reopenModal = true;
+        } elseif (($linkedin !== '' && !isSafeTargetUrl($linkedin)) || ($google_scholar !== '' && !isSafeTargetUrl($google_scholar))) {
+            $error = 'Profile links must start with https:// or http:// (or a safe relative path).';
+            $reopenModal = true;
         } else {
             $uploadDir = '../uploads/team/';
-            if (!is_dir($uploadDir)) {
-                mkdir($uploadDir, 0755, true);
-            }
             $profileImage = null;
             $oldImageToDelete = null;
 
-            // Handle Profile Image Upload
+            // Handle Profile Image Upload (extension + finfo MIME + getimagesize + random filename)
             if (!empty($_FILES['profile_image']['name'])) {
-                $f = $_FILES['profile_image'];
+                $upRes = validateAndSaveImageUpload(
+                    $_FILES['profile_image'],
+                    $uploadDir,
+                    'uploads/team/',
+                    5 * 1024 * 1024,
+                    ['jpg', 'jpeg', 'png', 'webp']
+                );
+                if (empty($upRes['ok'])) {
+                    throw new RuntimeException($upRes['reason'] ?? 'Could not save the uploaded profile image.');
+                }
+                $profileImage = $upRes['path'];
+                $newUploadedPath = $upRes['full_path'];
+            }
 
-                if ($f['error'] !== UPLOAD_ERR_OK) {
-                    throw new RuntimeException("File upload failed (error code " . (int)$f['error'] . ").");
-                }
-                if ($f['size'] > 5 * 1024 * 1024) {
-                    throw new RuntimeException("Profile photo exceeds maximum allowed 5 MB limit.");
-                }
-                $ext = strtolower(pathinfo($f['name'], PATHINFO_EXTENSION));
-                if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
-                    throw new RuntimeException("Invalid file type. Only JPG, JPEG, PNG, and WEBP are allowed.");
-                }
-                if (!@getimagesize($f['tmp_name'])) {
-                    throw new RuntimeException("Uploaded file is not a valid image.");
-                }
-
-                $destFileName = bin2hex(random_bytes(12)) . '.' . $ext;
-                $destFullPath = $uploadDir . $destFileName;
-
-                if (!move_uploaded_file($f['tmp_name'], $destFullPath)) {
-                    throw new RuntimeException("Could not save the uploaded profile image.");
-                }
-                $profileImage = 'uploads/team/' . $destFileName;
-                $newUploadedPath = $destFullPath;
-
-                if ($edit_id) {
-                    $stmt = $pdo->prepare("SELECT profile_image FROM `team` WHERE id = :id");
-                    $stmt->execute([':id' => $edit_id]);
-                    $oldRow = $stmt->fetch();
-                    if ($oldRow && !empty($oldRow['profile_image'])) {
-                        $oldImageToDelete = $oldRow['profile_image'];
-                    }
+            if ($edit_id && ($profileImage || $removePhoto)) {
+                $stmt = $pdo->prepare("SELECT profile_image FROM `team` WHERE id = :id");
+                $stmt->execute([':id' => $edit_id]);
+                $oldRow = $stmt->fetch();
+                if ($oldRow && !empty($oldRow['profile_image'])) {
+                    $oldImageToDelete = $oldRow['profile_image'];
                 }
             }
 
@@ -184,6 +208,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !=
                 if ($profileImage) {
                     $setCols .= ", profile_image = :profile_image";
                     $params[':profile_image'] = $profileImage;
+                } elseif ($removePhoto) {
+                    $setCols .= ", profile_image = NULL";
                 }
                 if ($hasTeamApprovalCol) {
                     $setCols .= ", approval_status = :approval_status";
@@ -424,25 +450,29 @@ include 'loader.php';
                         <table class="table pages-table pages-table-mobile align-middle">
                             <thead>
                                 <tr>
-                                    <th style="width: 55px;">S.No</th>
+                                    <th style="width: 85px;">Order</th>
                                     <th>Photo</th>
                                     <th>Full Name</th>
                                     <th>Designation &amp; Org</th>
                                     <th>Department</th>
-                                    <th>Order</th>
                                     <th>Status</th>
                                     <th style="width: 130px; text-align: right;">Actions</th>
                                 </tr>
                             </thead>
-                            <tbody>
+                            <tbody id="teamTableBody" data-offset="<?= (int)$offset ?>">
                                 <?php
                                 $sno = $offset + 1;
                                 foreach ($records as $row):
                                     $photo = !empty($row['profile_image']) && file_exists('../' . $row['profile_image']) ? '../' . $row['profile_image'] : 'images/profile/pic1.jpg';
                                     $isActiveRow = ($row['status'] ?? 'Active') === 'Active';
                                 ?>
-                                <tr>
-                                    <td data-label="S.No"><span class="pages-index-badge"><?= $sno++ ?></span></td>
+                                <tr draggable="true" data-row-id="<?= (int)$row['id'] ?>">
+                                    <td data-label="Order">
+                                        <div class="d-inline-flex align-items-center gap-1">
+                                            <span class="drag-handle px-1" title="Drag row to reorder" aria-label="Drag to reorder"><i class="fa-solid fa-grip-vertical" aria-hidden="true"></i></span>
+                                            <span class="badge bg-light text-dark border team-order-badge"><?= (int)$row['display_order'] ?></span>
+                                        </div>
+                                    </td>
                                     <td data-label="Photo">
                                         <img src="<?= htmlspecialchars($photo) ?>" alt="<?= htmlspecialchars($row['full_name']) ?>" style="width:42px; height:42px; object-fit:cover; border-radius:50%; border:2px solid #e2e8f0;">
                                     </td>
@@ -455,7 +485,6 @@ include 'loader.php';
                                         <small class="text-muted"><?= htmlspecialchars($row['university']) ?></small>
                                     </td>
                                     <td data-label="Department"><?= htmlspecialchars($row['department'] ?: '—') ?></td>
-                                    <td data-label="Order"><span class="badge bg-light text-dark border">Order: <?= (int)$row['display_order'] ?></span></td>
                                     <td data-label="Status">
                                         <span class="badge <?= $isActiveRow ? 'badge-aa-active' : 'badge-aa-inactive' ?>">
                                             <?= htmlspecialchars($row['status']) ?>
@@ -508,7 +537,8 @@ include 'loader.php';
                 <?= csrfHiddenInput() ?>
                 <div class="modal-body">
                     <input type="hidden" name="edit_id" id="modal_edit_id" value="<?= htmlspecialchars($formValues['edit_id']) ?>">
-                    
+
+                    <h6 class="fw-bold text-dark mb-3"><i class="fa-solid fa-id-card me-1 text-primary" aria-hidden="true"></i> Basic Information</h6>
                     <div class="row">
                         <div class="col-md-6 mb-3">
                             <label for="modal_full_name" class="form-label text-dark fw-semibold">Full Name <span class="text-danger">*</span></label>
@@ -535,60 +565,89 @@ include 'loader.php';
                         </div>
 
                         <div class="col-md-6 mb-3">
-                            <label for="modal_email" class="form-label text-dark fw-semibold">Email Address (Optional)</label>
-                            <input type="email" name="email" id="modal_email" class="form-control" value="<?= htmlspecialchars($formValues['email']) ?>" placeholder="e.g. member@university.edu">
-                        </div>
-
-                        <div class="col-md-6 mb-3">
-                            <label for="modal_phone" class="form-label text-dark fw-semibold">Phone / Contact (Optional)</label>
-                            <input type="text" name="phone" id="modal_phone" class="form-control" value="<?= htmlspecialchars($formValues['phone']) ?>" placeholder="e.g. +91 9876543210">
-                        </div>
-
-                        <div class="col-md-12 mb-3">
-                            <label for="modal_biography" class="form-label text-dark fw-semibold">Biography / Research Summary (Optional)</label>
-                            <textarea name="biography" id="modal_biography" class="form-control" rows="3" placeholder="Brief biography or details about project activities..."><?= htmlspecialchars($formValues['biography']) ?></textarea>
-                        </div>
-
-                        <div class="col-md-4 mb-3">
-                            <label for="modal_linkedin" class="form-label text-dark fw-semibold">LinkedIn Profile Link</label>
-                            <input type="url" name="linkedin" id="modal_linkedin" class="form-control" value="<?= htmlspecialchars($formValues['linkedin']) ?>" placeholder="https://linkedin.com/in/...">
-                        </div>
-
-                        <div class="col-md-4 mb-3">
-                            <label for="modal_google_scholar" class="form-label text-dark fw-semibold">Google Scholar Profile Link</label>
-                            <input type="url" name="google_scholar" id="modal_google_scholar" class="form-control" value="<?= htmlspecialchars($formValues['google_scholar']) ?>" placeholder="https://scholar.google.com/...">
-                        </div>
-
-                        <div class="col-md-4 mb-3">
-                            <label for="modal_orcid" class="form-label text-dark fw-semibold">ORCID ID Link / Code</label>
-                            <input type="text" name="orcid" id="modal_orcid" class="form-control" value="<?= htmlspecialchars($formValues['orcid']) ?>" placeholder="e.g. 0000-0002-1825-0097">
-                        </div>
-
-                        <div class="col-md-6 mb-3">
-                            <label for="modal_research_area" class="form-label text-dark fw-semibold">Primary Research Area</label>
-                            <input type="text" name="research_area" id="modal_research_area" class="form-control" value="<?= htmlspecialchars($formValues['research_area']) ?>" placeholder="e.g. Artificial Intelligence, Protein Crystallography">
-                        </div>
-
-                        <div class="col-md-6 mb-3">
-                            <label for="modal_display_order" class="form-label text-dark fw-semibold">Display Sorting Order <span class="text-danger">*</span></label>
-                            <input type="number" name="display_order" id="modal_display_order" class="form-control" required value="<?= (int)$formValues['display_order'] ?>" min="1">
-                            <div class="form-text">Lower numbers appear first on the page (e.g. 1=Director, 5=PI, 20=Student).</div>
-                        </div>
-
-                        <div class="col-md-6 mb-3">
-                            <label for="modal_profile_image" class="form-label text-dark fw-semibold">Profile Photo Upload</label>
-                            <input type="file" name="profile_image" id="modal_profile_image" class="form-control" accept="image/*">
-                            <div class="form-text">Optional. Max 5MB (JPG, PNG, WEBP). Overwrites previous image.</div>
+                            <label for="modal_role_preset" class="form-label text-dark fw-semibold">Role Priority Preset</label>
+                            <div class="input-group">
+                                <select id="modal_role_preset" class="form-select" onchange="applyRoleOrderPreset(this.value)">
+                                    <option value="1">Director (1)</option>
+                                    <option value="5">Principal Investigator (5)</option>
+                                    <option value="6">Co-PI (6)</option>
+                                    <option value="10" selected>Coordinator / Member (10)</option>
+                                    <option value="15">Research Staff / Associate (15)</option>
+                                    <option value="20">PhD Scholar / Student (20)</option>
+                                    <option value="custom">Custom order...</option>
+                                </select>
+                                <input type="number" name="display_order" id="modal_display_order" class="form-control" style="max-width: 95px;" required value="<?= (int)$formValues['display_order'] ?>" min="1" aria-label="Display sorting order">
+                            </div>
+                            <div class="form-text">Lower numbers appear first (or drag rows directly in the table).</div>
                         </div>
 
                         <div class="col-md-6 mb-3 d-flex align-items-center">
-                            <div class="form-check form-switch mt-4">
+                            <div class="form-check form-switch mt-3">
                                 <input type="hidden" name="status" value="Inactive">
                                 <input class="form-check-input" type="checkbox" name="status" value="Active" id="modal_status" <?= ($formValues['status'] === 'Active') ? 'checked' : '' ?>>
-                                <label class="form-check-label text-dark fw-semibold" for="modal_status">Active Status (Visible to public)</label>
+                                <label class="form-check-label text-dark fw-semibold" for="modal_status">Active Status (Visible on public Team page)</label>
+                            </div>
+                        </div>
+
+                        <div class="col-md-12 mb-3">
+                            <label for="modal_profile_image" class="form-label text-dark fw-semibold">Profile Photo</label>
+                            <div class="d-flex align-items-center gap-3 flex-wrap">
+                                <div id="teamPhotoPreviewWrap" class="d-none align-items-center gap-2 border rounded p-2 bg-light">
+                                    <img id="teamPhotoPreviewImg" src="" alt="Current profile photo" style="width: 56px; height: 56px; object-fit: cover; border-radius: 50%; border: 2px solid #cbd5e1;">
+                                    <div id="teamRemovePhotoWrap" class="form-check mb-0 d-none">
+                                        <input class="form-check-input" type="checkbox" name="remove_photo" id="modal_remove_photo" value="1">
+                                        <label class="form-check-label small text-danger fw-semibold" for="modal_remove_photo">Remove photo</label>
+                                    </div>
+                                </div>
+                                <div class="flex-grow-1">
+                                    <input type="file" name="profile_image" id="modal_profile_image" class="form-control" accept="image/jpeg,image/png,image/webp" onchange="previewTeamPhoto(this)">
+                                    <div class="form-text">Optional. Max 5 MB (JPG, PNG, WEBP).</div>
+                                </div>
                             </div>
                         </div>
                     </div>
+
+                    <details id="teamProfileLinksSection" class="border rounded p-3 bg-light mt-2">
+                        <summary class="fw-semibold text-dark" style="cursor: pointer;">
+                            <i class="fa-solid fa-address-book me-1 text-secondary" aria-hidden="true"></i> Profile Links &amp; Biography <small class="text-muted fw-normal">(Optional: Email, Phone, Research Area, LinkedIn, Scholar, ORCID)</small>
+                        </summary>
+                        <div class="row mt-3">
+                            <div class="col-md-6 mb-3">
+                                <label for="modal_email" class="form-label text-dark fw-semibold">Email Address</label>
+                                <input type="email" name="email" id="modal_email" class="form-control" value="<?= htmlspecialchars($formValues['email']) ?>" placeholder="e.g. member@university.edu">
+                            </div>
+
+                            <div class="col-md-6 mb-3">
+                                <label for="modal_phone" class="form-label text-dark fw-semibold">Phone / Contact</label>
+                                <input type="text" name="phone" id="modal_phone" class="form-control" value="<?= htmlspecialchars($formValues['phone']) ?>" placeholder="e.g. +91 9876543210">
+                            </div>
+
+                            <div class="col-md-12 mb-3">
+                                <label for="modal_research_area" class="form-label text-dark fw-semibold">Primary Research Area</label>
+                                <input type="text" name="research_area" id="modal_research_area" class="form-control" value="<?= htmlspecialchars($formValues['research_area']) ?>" placeholder="e.g. Artificial Intelligence, Protein Crystallography">
+                            </div>
+
+                            <div class="col-md-12 mb-3">
+                                <label for="modal_biography" class="form-label text-dark fw-semibold">Biography / Research Summary</label>
+                                <textarea name="biography" id="modal_biography" class="form-control" rows="3" placeholder="Brief biography or details about project activities..."><?= htmlspecialchars($formValues['biography']) ?></textarea>
+                            </div>
+
+                            <div class="col-md-4 mb-2">
+                                <label for="modal_linkedin" class="form-label text-dark fw-semibold">LinkedIn URL</label>
+                                <input type="url" name="linkedin" id="modal_linkedin" class="form-control" value="<?= htmlspecialchars($formValues['linkedin']) ?>" placeholder="https://linkedin.com/in/...">
+                            </div>
+
+                            <div class="col-md-4 mb-2">
+                                <label for="modal_google_scholar" class="form-label text-dark fw-semibold">Google Scholar URL</label>
+                                <input type="url" name="google_scholar" id="modal_google_scholar" class="form-control" value="<?= htmlspecialchars($formValues['google_scholar']) ?>" placeholder="https://scholar.google.com/...">
+                            </div>
+
+                            <div class="col-md-4 mb-2">
+                                <label for="modal_orcid" class="form-label text-dark fw-semibold">ORCID iD</label>
+                                <input type="text" name="orcid" id="modal_orcid" class="form-control" value="<?= htmlspecialchars($formValues['orcid']) ?>" placeholder="e.g. 0000-0002-1825-0097">
+                            </div>
+                        </div>
+                    </details>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button>
@@ -608,6 +667,71 @@ include 'loader.php';
     const modalTitle     = document.getElementById('memberModalLabel');
     const modalSubmitBtn = document.getElementById('modalSubmitBtn');
     const modalForm      = document.getElementById('modalForm');
+    const TEAM_CSRF      = <?= json_encode(ensureCsrfToken()) ?>;
+
+    function applyRoleOrderPreset(val) {
+        if (val !== 'custom') {
+            document.getElementById('modal_display_order').value = val;
+        }
+    }
+
+    function syncRolePresetFromOrder(orderVal) {
+        var presetSel = document.getElementById('modal_role_preset');
+        if (!presetSel) return;
+        var str = String(orderVal);
+        var has = Array.from(presetSel.options).some(function (o) { return o.value === str; });
+        presetSel.value = has ? str : 'custom';
+    }
+
+    function previewTeamPhoto(input) {
+        var wrap = document.getElementById('teamPhotoPreviewWrap');
+        var img = document.getElementById('teamPhotoPreviewImg');
+        var rmCheck = document.getElementById('modal_remove_photo');
+        if (input.files && input.files[0]) {
+            if (rmCheck) rmCheck.checked = false;
+            var reader = new FileReader();
+            reader.onload = function (e) {
+                if (img) img.src = e.target.result;
+                if (wrap) {
+                    wrap.classList.remove('d-none');
+                    wrap.classList.add('d-flex');
+                }
+            };
+            reader.readAsDataURL(input.files[0]);
+        }
+    }
+
+    function saveTeamOrder(orderedIds) {
+        var tbody = document.getElementById('teamTableBody');
+        var offset = tbody ? parseInt(tbody.getAttribute('data-offset') || '0', 10) : 0;
+        var rows = tbody ? Array.from(tbody.querySelectorAll('tr[data-row-id]')) : [];
+        rows.forEach(function (r, idx) {
+            var b = r.querySelector('.team-order-badge');
+            if (b) b.textContent = String(offset + idx + 1);
+        });
+
+        var fd = new FormData();
+        fd.append('csrf_token', TEAM_CSRF);
+        fd.append('action', 'reorder');
+        fd.append('offset', String(offset));
+        orderedIds.forEach(function (id) { fd.append('order[]', id); });
+
+        fetch(<?= json_encode(buildNavUrl('team_management.php')) ?>, {
+            method: 'POST',
+            body: fd,
+            credentials: 'same-origin'
+        }).catch(function () {});
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        var orderInput = document.getElementById('modal_display_order');
+        if (orderInput) {
+            orderInput.addEventListener('input', function () { syncRolePresetFromOrder(this.value); });
+        }
+        if (window.PagesUI && typeof window.PagesUI.initDragReorder === 'function') {
+            window.PagesUI.initDragReorder('#teamTableBody', saveTeamOrder);
+        }
+    });
 
     // Prepare clean form on Add click
     document.getElementById('addNewBtn').addEventListener('click', function() {
@@ -616,6 +740,16 @@ include 'loader.php';
         modalTitle.innerText = 'Add Team Member';
         modalSubmitBtn.innerText = 'Save Member';
         document.getElementById('modal_status').checked = true;
+        document.getElementById('modal_display_order').value = 10;
+        syncRolePresetFromOrder(10);
+        var wrap = document.getElementById('teamPhotoPreviewWrap');
+        var rmWrap = document.getElementById('teamRemovePhotoWrap');
+        var rmCheck = document.getElementById('modal_remove_photo');
+        if (wrap) { wrap.classList.add('d-none'); wrap.classList.remove('d-flex'); }
+        if (rmWrap) rmWrap.classList.add('d-none');
+        if (rmCheck) rmCheck.checked = false;
+        var sec = document.getElementById('teamProfileLinksSection');
+        if (sec) sec.open = false;
     });
 
     function editMember(row) {
@@ -624,19 +758,39 @@ include 'loader.php';
         modalSubmitBtn.innerText = 'Update Member';
 
         document.getElementById('modal_edit_id').value = row.id;
-        document.getElementById('modal_full_name').value = row.full_name;
-        document.getElementById('modal_designation').value = row.designation;
-        document.getElementById('modal_department').value = row.department;
-        document.getElementById('modal_university').value = row.university;
-        document.getElementById('modal_email').value = row.email;
-        document.getElementById('modal_phone').value = row.phone;
-        document.getElementById('modal_biography').value = row.biography;
-        document.getElementById('modal_linkedin').value = row.linkedin;
-        document.getElementById('modal_google_scholar').value = row.google_scholar;
-        document.getElementById('modal_orcid').value = row.orcid;
-        document.getElementById('modal_research_area').value = row.research_area;
-        document.getElementById('modal_display_order').value = row.display_order;
+        document.getElementById('modal_full_name').value = row.full_name || '';
+        document.getElementById('modal_designation').value = row.designation || '';
+        document.getElementById('modal_department').value = row.department || '';
+        document.getElementById('modal_university').value = row.university || '';
+        document.getElementById('modal_email').value = row.email || '';
+        document.getElementById('modal_phone').value = row.phone || '';
+        document.getElementById('modal_biography').value = row.biography || '';
+        document.getElementById('modal_linkedin').value = row.linkedin || '';
+        document.getElementById('modal_google_scholar').value = row.google_scholar || '';
+        document.getElementById('modal_orcid').value = row.orcid || '';
+        document.getElementById('modal_research_area').value = row.research_area || '';
+        document.getElementById('modal_display_order').value = row.display_order || 10;
+        syncRolePresetFromOrder(row.display_order || 10);
         document.getElementById('modal_status').checked = (row.status === 'Active');
+
+        var wrap = document.getElementById('teamPhotoPreviewWrap');
+        var img = document.getElementById('teamPhotoPreviewImg');
+        var rmWrap = document.getElementById('teamRemovePhotoWrap');
+        var rmCheck = document.getElementById('modal_remove_photo');
+        if (rmCheck) rmCheck.checked = false;
+        if (row.profile_image) {
+            if (img) img.src = '../' + row.profile_image;
+            if (wrap) { wrap.classList.remove('d-none'); wrap.classList.add('d-flex'); }
+            if (rmWrap) rmWrap.classList.remove('d-none');
+        } else {
+            if (wrap) { wrap.classList.add('d-none'); wrap.classList.remove('d-flex'); }
+            if (rmWrap) rmWrap.classList.add('d-none');
+        }
+
+        var sec = document.getElementById('teamProfileLinksSection');
+        if (sec) {
+            sec.open = Boolean(row.email || row.phone || row.research_area || row.biography || row.linkedin || row.google_scholar || row.orcid);
+        }
     }
 
     <?php if ($reopenModal): ?>

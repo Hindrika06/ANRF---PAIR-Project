@@ -19,7 +19,7 @@ function syncAllEventStatuses($pdo = null) {
         $stmt = $pdo->query("SELECT id, event_date, end_date, start_time, end_time, status FROM `events`");
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        $upd = $pdo->prepare("UPDATE `events` SET `status` = ? WHERE id = ?");
+        $upd = null;
 
         foreach ($rows as $r) {
             $startDate = !empty($r['event_date']) ? $r['event_date'] : date('Y-m-d');
@@ -39,6 +39,9 @@ function syncAllEventStatuses($pdo = null) {
             }
 
             if ($r['status'] !== $newStatus) {
+                if ($upd === null) {
+                    $upd = $pdo->prepare("UPDATE `events` SET `status` = ? WHERE id = ?");
+                }
                 $upd->execute([$newStatus, $r['id']]);
             }
         }

@@ -63,6 +63,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['active_prefix']    = $row['institute_prefix'];
             $_SESSION['LAST_ACTIVITY']    = time();
 
+            try {
+                $updLogin = $pdo->prepare("UPDATE users SET last_login = NOW() WHERE id = ?");
+                $updLogin->execute([$row['id']]);
+            } catch (Throwable $e) {
+                // Ignore if last_login column is not yet migrated
+            }
+
             header("Location: admin/dashboard.php?tab_token=" . urlencode($tabToken));
             exit();
             }

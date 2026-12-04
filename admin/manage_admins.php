@@ -104,11 +104,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] 
         requireCsrfPost();
         $username = $formValues['username'];
         $password = trim($_POST['password'] ?? '');
+        $confirm_password = trim($_POST['confirm_password'] ?? '');
         $institute_prefix = $formValues['institute_prefix'];
         $edit_id = !empty($formValues['edit_id']) ? (int)$formValues['edit_id'] : null;
 
         if ($username === '' || !in_array($institute_prefix, $adminAllowedPrefixes, true)) {
             $message = 'Please enter a valid username and select an institute.';
+            $reopenModal = true;
+        } elseif ($password !== '' && $password !== $confirm_password) {
+            $message = 'Password and Confirm Password do not match.';
             $reopenModal = true;
         } else {
             if ($edit_id) {
@@ -210,7 +214,7 @@ try {
     $page = min($pg['page'], $total_pages);
     $offset = ($page - 1) * $pg['per_page'];
 
-    $stmt = $pdo->prepare("SELECT id, username, institute_prefix, role, is_active, created_at FROM users $whereSql ORDER BY id ASC LIMIT :limit OFFSET :offset");
+    $stmt = $pdo->prepare("SELECT id, username, institute_prefix, role, is_active, created_at, last_login FROM users $whereSql ORDER BY id ASC LIMIT :limit OFFSET :offset");
     $stmt->bindValue(':limit', $pg['per_page'], PDO::PARAM_INT);
     $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
     foreach ($binds as $k => $v) {
@@ -289,6 +293,7 @@ try {
                                     <th>Assigned Institute</th>
                                     <th>Role</th>
                                     <th>Status</th>
+                                    <th>Last Login</th>
                                     <th>Created At</th>
                                     <th style="min-width: 220px; text-align: right;">Actions</th>
                                 </tr>
@@ -317,6 +322,7 @@ try {
                                                 <?= $isAccActive ? 'Active' : 'Suspended' ?>
                                             </span>
                                         </td>
+                                        <td data-label="Last Login"><small class="text-muted"><?= !empty($admin['last_login']) ? htmlspecialchars(date('d M Y, h:i A', strtotime($admin['last_login']))) : 'Never' ?></small></td>
                                         <td data-label="Created"><small class="text-muted"><?= htmlspecialchars($admin['created_at']) ?></small></td>
                                         <td data-label="Actions" class="text-end">
                                             <div class="pages-row-actions">
@@ -395,9 +401,35 @@ try {
                     </div>
 
                     <div class="mb-3">
-                        <label for="admin_password" class="form-label fw-semibold" id="passwordLabel">Password <span class="text-danger">*</span></label>
-                        <input type="password" name="password" id="admin_password" class="form-control" placeholder="Enter password...">
-                        <small class="text-muted" id="passwordHelp">For new accounts, password is required.</small>
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label for="admin_password" class="form-label fw-semibold mb-0" id="passwordLabel">Password <span class="text-danger">*</span></label>
+                            <div class="btn-group btn-group-sm" role="group" aria-label="Password generator tools">
+                                <button type="button" class="btn btn-outline-secondary" onclick="generateStrongPassword()" title="Generate a strong random password">
+                                    <i class="fa-solid fa-wand-magic-sparkles me-1" aria-hidden="true"></i>Generate
+                                </button>
+                                <button type="button" class="btn btn-outline-secondary" id="copyPasswordBtn" onclick="copyGeneratedPassword()" title="Copy password to clipboard" disabled>
+                                    <i class="fa-solid fa-copy" aria-hidden="true"></i> Copy
+                                </button>
+                            </div>
+                        </div>
+                        <div class="input-group">
+                            <input type="password" name="password" id="admin_password" class="form-control" placeholder="Enter password..." oninput="evaluatePasswordStrength()">
+                            <button type="button" class="btn btn-outline-secondary" id="togglePwVisibilityBtn" onclick="togglePasswordVisibility()" aria-label="Show or hide password">
+                                <i class="fa-solid fa-eye" id="togglePwIcon" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                        <div class="progress mt-2" style="height: 5px;" id="passwordStrengthTrack">
+                            <div class="progress-bar" id="passwordStrengthBar" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center mt-1">
+                            <small class="text-muted" id="passwordHelp">For new accounts, password is required (8+ chars, mixed case, number &amp; symbol recommended).</small>
+                            <small class="fw-semibold" id="passwordStrengthLabel"></small>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="admin_confirm_password" class="form-label fw-semibold" id="confirmPasswordLabel">Confirm Password <span class="text-danger">*</span></label>
+                        <input type="password" name="confirm_password" id="admin_confirm_password" class="form-control" placeholder="Re-enter password...">
                     </div>
 
                     <div class="mb-3">
@@ -419,74 +451,10 @@ try {
     </div>
 </div>
 
-<script src="vendor/global/global.min.js">    <?php if ($reopenModal): ?>
-    document.addEventListener('DOMContentLoaded', function () {
-        if (document.getElementById('edit_id').value) {
-            document.getElementById('adminEditHeader').style.display = 'block';
-            document.getElementById('adminEditIdDisplay').innerText = document.getElementById('edit_id').value;
-            document.getElementById('admin_password').required = false;
-            document.getElementById('passwordLabel').innerText = 'New Password (Optional)';
-            document.getElementById('adminModalTitle').innerText = 'Edit Spoke Admin Account';
-            document.getElementById('adminSubmitBtn').innerHTML = '<i class="fa-solid fa-sync-alt me-1"></i> Update Account';
-        } else {
-            document.getElementById('admin_password').required = true;
-        }
-        var modal = getAdminModalInstance();
-        if (modal) modal.show();
-    });
-    <?php endif; ?>
-</script>
-<script src="vendor/bootstrap-select/js/bootstrap-select.min.js">    <?php if ($reopenModal): ?>
-    document.addEventListener('DOMContentLoaded', function () {
-        if (document.getElementById('edit_id').value) {
-            document.getElementById('adminEditHeader').style.display = 'block';
-            document.getElementById('adminEditIdDisplay').innerText = document.getElementById('edit_id').value;
-            document.getElementById('admin_password').required = false;
-            document.getElementById('passwordLabel').innerText = 'New Password (Optional)';
-            document.getElementById('adminModalTitle').innerText = 'Edit Spoke Admin Account';
-            document.getElementById('adminSubmitBtn').innerHTML = '<i class="fa-solid fa-sync-alt me-1"></i> Update Account';
-        } else {
-            document.getElementById('admin_password').required = true;
-        }
-        var modal = getAdminModalInstance();
-        if (modal) modal.show();
-    });
-    <?php endif; ?>
-</script>
-<script src="js/custom.min.js">    <?php if ($reopenModal): ?>
-    document.addEventListener('DOMContentLoaded', function () {
-        if (document.getElementById('edit_id').value) {
-            document.getElementById('adminEditHeader').style.display = 'block';
-            document.getElementById('adminEditIdDisplay').innerText = document.getElementById('edit_id').value;
-            document.getElementById('admin_password').required = false;
-            document.getElementById('passwordLabel').innerText = 'New Password (Optional)';
-            document.getElementById('adminModalTitle').innerText = 'Edit Spoke Admin Account';
-            document.getElementById('adminSubmitBtn').innerHTML = '<i class="fa-solid fa-sync-alt me-1"></i> Update Account';
-        } else {
-            document.getElementById('admin_password').required = true;
-        }
-        var modal = getAdminModalInstance();
-        if (modal) modal.show();
-    });
-    <?php endif; ?>
-</script>
-<script src="js/dlabnav-init.js">    <?php if ($reopenModal): ?>
-    document.addEventListener('DOMContentLoaded', function () {
-        if (document.getElementById('edit_id').value) {
-            document.getElementById('adminEditHeader').style.display = 'block';
-            document.getElementById('adminEditIdDisplay').innerText = document.getElementById('edit_id').value;
-            document.getElementById('admin_password').required = false;
-            document.getElementById('passwordLabel').innerText = 'New Password (Optional)';
-            document.getElementById('adminModalTitle').innerText = 'Edit Spoke Admin Account';
-            document.getElementById('adminSubmitBtn').innerHTML = '<i class="fa-solid fa-sync-alt me-1"></i> Update Account';
-        } else {
-            document.getElementById('admin_password').required = true;
-        }
-        var modal = getAdminModalInstance();
-        if (modal) modal.show();
-    });
-    <?php endif; ?>
-</script>
+<script src="vendor/global/global.min.js"></script>
+<script src="vendor/bootstrap-select/js/bootstrap-select.min.js"></script>
+<script src="js/custom.min.js"></script>
+<script src="js/dlabnav-init.js"></script>
 
 <script>
     var adminModalInstance = null;
@@ -503,16 +471,116 @@ try {
         return adminModalInstance;
     }
 
+    function togglePasswordVisibility() {
+        var pw = document.getElementById('admin_password');
+        var cpw = document.getElementById('admin_confirm_password');
+        var icon = document.getElementById('togglePwIcon');
+        if (!pw) return;
+        var show = pw.type === 'password';
+        pw.type = show ? 'text' : 'password';
+        if (cpw) cpw.type = show ? 'text' : 'password';
+        if (icon) icon.className = show ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye';
+    }
+
+    function evaluatePasswordStrength() {
+        var pw = (document.getElementById('admin_password') || {}).value || '';
+        var bar = document.getElementById('passwordStrengthBar');
+        var lbl = document.getElementById('passwordStrengthLabel');
+        var copyBtn = document.getElementById('copyPasswordBtn');
+        if (copyBtn) copyBtn.disabled = (pw.length === 0);
+        if (!bar || !lbl) return;
+        if (!pw) {
+            bar.style.width = '0%';
+            bar.className = 'progress-bar';
+            lbl.textContent = '';
+            return;
+        }
+        var score = 0;
+        if (pw.length >= 8) score += 25;
+        if (pw.length >= 12) score += 15;
+        if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score += 25;
+        if (/[0-9]/.test(pw)) score += 15;
+        if (/[^A-Za-z0-9]/.test(pw)) score += 20;
+
+        bar.style.width = score + '%';
+        if (score < 45) {
+            bar.className = 'progress-bar bg-danger';
+            lbl.className = 'fw-semibold text-danger';
+            lbl.textContent = 'Weak';
+        } else if (score < 75) {
+            bar.className = 'progress-bar bg-warning';
+            lbl.className = 'fw-semibold text-warning';
+            lbl.textContent = 'Fair';
+        } else {
+            bar.className = 'progress-bar bg-success';
+            lbl.className = 'fw-semibold text-success';
+            lbl.textContent = 'Strong';
+        }
+    }
+
+    function generateStrongPassword() {
+        var upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+        var lower = 'abcdefghijkmnpqrstuvwxyz';
+        var digits = '23456789';
+        var syms = '!@#$%^&*_-';
+        var all = upper + lower + digits + syms;
+        var chars = [
+            upper[Math.floor(Math.random() * upper.length)],
+            lower[Math.floor(Math.random() * lower.length)],
+            digits[Math.floor(Math.random() * digits.length)],
+            syms[Math.floor(Math.random() * syms.length)]
+        ];
+        for (var i = chars.length; i < 14; i++) {
+            chars.push(all[Math.floor(Math.random() * all.length)]);
+        }
+        for (var j = chars.length - 1; j > 0; j--) {
+            var k = Math.floor(Math.random() * (j + 1));
+            var tmp = chars[j]; chars[j] = chars[k]; chars[k] = tmp;
+        }
+        var generated = chars.join('');
+        var pw = document.getElementById('admin_password');
+        var cpw = document.getElementById('admin_confirm_password');
+        pw.value = generated;
+        pw.type = 'text';
+        if (cpw) { cpw.value = generated; cpw.type = 'text'; }
+        var icon = document.getElementById('togglePwIcon');
+        if (icon) icon.className = 'fa-solid fa-eye-slash';
+        evaluatePasswordStrength();
+    }
+
+    function copyGeneratedPassword() {
+        var pw = (document.getElementById('admin_password') || {}).value || '';
+        if (!pw) return;
+        var btn = document.getElementById('copyPasswordBtn');
+        var done = function () {
+            if (btn) {
+                btn.innerHTML = '<i class="fa-solid fa-check text-success"></i> Copied';
+                setTimeout(function () { btn.innerHTML = '<i class="fa-solid fa-copy"></i> Copy'; }, 1800);
+            }
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(pw).then(done).catch(done);
+        } else {
+            done();
+        }
+    }
+
     function openAddAdminModal() {
         document.getElementById('edit_id').value = '';
         document.getElementById('adminEditHeader').style.display = 'none';
         document.getElementById('admin_username').value = '';
         document.getElementById('admin_password').value = '';
+        document.getElementById('admin_password').type = 'password';
         document.getElementById('admin_password').required = true;
-        document.getElementById('passwordLabel').innerText = 'Password *';
-        document.getElementById('passwordHelp').innerText = 'Password is required for new accounts.';
+        document.getElementById('admin_confirm_password').value = '';
+        document.getElementById('admin_confirm_password').type = 'password';
+        document.getElementById('admin_confirm_password').required = true;
+        document.getElementById('passwordLabel').innerHTML = 'Password <span class="text-danger">*</span>';
+        document.getElementById('confirmPasswordLabel').innerHTML = 'Confirm Password <span class="text-danger">*</span>';
+        document.getElementById('passwordHelp').innerText = 'Password is required for new accounts (8+ chars, mixed case, number & symbol recommended).';
         document.getElementById('adminModalTitle').innerText = 'Add Spoke Admin Account';
-        document.getElementById('adminSubmitBtn').innerHTML = '<i class="fa fa-plus-circle me-1"></i> Create Account';
+        document.getElementById('adminSubmitBtn').innerHTML = '<i class="fa-solid fa-plus-circle me-1"></i> Create Account';
+        evaluatePasswordStrength();
 
         var modal = getAdminModalInstance();
         if (modal) modal.show();
@@ -526,29 +594,51 @@ try {
 
         document.getElementById('admin_username').value = admin.username || '';
         document.getElementById('admin_password').value = '';
+        document.getElementById('admin_password').type = 'password';
         document.getElementById('admin_password').required = false;
+        document.getElementById('admin_confirm_password').value = '';
+        document.getElementById('admin_confirm_password').type = 'password';
+        document.getElementById('admin_confirm_password').required = false;
         document.getElementById('passwordLabel').innerText = 'New Password (Optional)';
+        document.getElementById('confirmPasswordLabel').innerText = 'Confirm New Password (Optional)';
         document.getElementById('passwordHelp').innerText = 'Leave blank to keep existing password.';
 
         document.getElementById('admin_institute_prefix').value = admin.institute_prefix || 'cuk';
         document.getElementById('adminModalTitle').innerText = 'Edit Spoke Admin Account (ID: #' + admin.id + ')';
-        document.getElementById('adminSubmitBtn').innerHTML = '<i class="fa fa-sync-alt me-1"></i> Update Account';
+        document.getElementById('adminSubmitBtn').innerHTML = '<i class="fa-solid fa-sync-alt me-1"></i> Update Account';
+        evaluatePasswordStrength();
 
         var modal = getAdminModalInstance();
         if (modal) modal.show();
         else if (typeof jQuery !== 'undefined') $('#adminModal').modal('show');
     }
 
+    document.addEventListener('DOMContentLoaded', function () {
+        var adminForm = document.getElementById('adminForm');
+        if (adminForm) {
+            adminForm._customValidate = function () {
+                var pw = document.getElementById('admin_password');
+                var cpw = document.getElementById('admin_confirm_password');
+                if (pw && cpw && pw.value !== '' && pw.value !== cpw.value) {
+                    if (window.PagesUI) window.PagesUI.showFieldError(cpw, 'Passwords do not match.');
+                    return false;
+                }
+                return true;
+            };
+        }
+    });
+
     function viewAdmin(admin) {
         openKpiRecordViewModal({
             moduleTitle: 'Spoke Admin Account Details',
             recordTitle: admin.username,
             institutePrefix: admin.institute_prefix || 'all',
-            extraStatus: 'User #' + admin.id + ' (' + admin.role + ')',
+            extraStatus: (admin.is_active == 0) ? 'Suspended' : 'Active',
             fields: [
                 { label: 'Username / Email', value: admin.username, type: 'text', icon: 'fa-solid fa-user' },
                 { label: 'Assigned Institute', value: (admin.institute_prefix || '').toUpperCase(), type: 'badge', icon: 'fa-solid fa-building-columns' },
                 { label: 'Role Level', value: (admin.role === 'super_admin' || admin.role === 'superadmin') ? 'Hub Super Admin' : 'Spoke Institute Admin', type: 'text', icon: 'fa-solid fa-shield-alt' },
+                { label: 'Last Login', value: admin.last_login || 'Never', icon: 'fa-solid fa-right-to-bracket' },
                 { label: 'Account Created', value: admin.created_at || 'N/A', icon: 'fa-solid fa-clock' }
             ]
         });

@@ -6,8 +6,8 @@ if (!isset($pdo)) {
 
 $tickerItems = [];
 try {
-    // 1. Fetch active announcements
-    $stmtAnn = $pdo->query("SELECT title, link FROM `announcements` WHERE is_active = 1 ORDER BY id DESC");
+    // 1. Fetch active announcements ordered by sort_order ASC, id DESC
+    $stmtAnn = $pdo->query("SELECT title, link FROM `announcements` WHERE is_active = 1 ORDER BY sort_order ASC, id DESC");
     while ($ann = $stmtAnn->fetch(PDO::FETCH_ASSOC)) {
         $tickerItems[] = [
             'title' => $ann['title'],

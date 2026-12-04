@@ -97,6 +97,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !=
         if ($event_name === '') {
             $error = 'Event Name is required.';
             $reopenModal = true;
+        } elseif ($photos_drive_link !== '' && !isSafeGoogleDriveUrl($photos_drive_link)) {
+            $error = 'Photos Drive Link must be an https:// URL on drive.google.com or docs.google.com.';
+            $reopenModal = true;
         } elseif (!in_array($requestedInst, $adminAllowedPrefixes, true)) {
             $error = 'Please select a valid target institute.';
             $reopenModal = true;
@@ -491,8 +494,13 @@ $isFiltered = ($search !== '' || $filterCategory !== '' || $filterInstitute !== 
                                     <i class="fa-brands fa-google-drive me-1 text-success"></i>
                                     Photos Drive Link
                                 </label>
-                                <input type="url" name="photos_drive_link" id="modal_photos_drive_link" class="form-control" value="<?= htmlspecialchars($formValues['photos_drive_link']) ?>" placeholder="https://drive.google.com/drive/folders/...">
-                                <small class="text-muted">Paste the Google Drive shared folder URL for this event's photos.</small>
+                                <div class="input-group">
+                                    <input type="url" name="photos_drive_link" id="modal_photos_drive_link" class="form-control" value="<?= htmlspecialchars($formValues['photos_drive_link']) ?>" placeholder="https://drive.google.com/drive/folders/...">
+                                    <button type="button" class="btn btn-outline-secondary" id="testDriveLinkBtn" title="Test link in a new tab">
+                                        <i class="fa-solid fa-arrow-up-right-from-square me-1" aria-hidden="true"></i>Test link
+                                    </button>
+                                </div>
+                                <small class="text-muted">Paste an https:// Google Drive or Docs URL (drive.google.com / docs.google.com).</small>
                             </div>
                         </div>
 
@@ -557,6 +565,45 @@ document.addEventListener("DOMContentLoaded", function () {
     const targetInstHidden = document.getElementById('modal_target_institute');
     const instSelect = document.getElementById('modal_institute_select');
     const activePagePrefix = "<?= htmlspecialchars($prefix, ENT_QUOTES, 'UTF-8') ?>";
+    const driveInput = document.getElementById('modal_photos_drive_link');
+    const testDriveBtn = document.getElementById('testDriveLinkBtn');
+
+    function isValidDriveLink(val) {
+        if (!val) return true;
+        try {
+            const u = new URL(val);
+            return u.protocol === 'https:' && (u.hostname === 'drive.google.com' || u.hostname === 'docs.google.com');
+        } catch (e) {
+            return false;
+        }
+    }
+
+    if (modalForm) {
+        modalForm._customValidate = function (showErr) {
+            if (driveInput && driveInput.value.trim() !== '' && !isValidDriveLink(driveInput.value.trim())) {
+                showErr(driveInput, 'Enter an https:// URL on drive.google.com or docs.google.com.');
+                return false;
+            }
+            return true;
+        };
+    }
+
+    if (testDriveBtn && driveInput) {
+        testDriveBtn.addEventListener('click', function () {
+            const val = driveInput.value.trim();
+            if (!val) {
+                if (window.PagesUI) window.PagesUI.showFieldError(driveInput, 'Paste a Google Drive URL first to test it.');
+                driveInput.focus();
+                return;
+            }
+            if (!isValidDriveLink(val)) {
+                if (window.PagesUI) window.PagesUI.showFieldError(driveInput, 'URL must start with https://drive.google.com or https://docs.google.com.');
+                driveInput.focus();
+                return;
+            }
+            window.open(val, '_blank', 'noopener,noreferrer');
+        });
+    }
 
     const datePicker = flatpickr("#modal_event_date", {
         enableTime: false,
