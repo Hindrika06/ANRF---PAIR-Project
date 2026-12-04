@@ -426,11 +426,19 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['f
     }
 }
 
-// Filters & Server-side Pagination for Albums
+// Filters & Server-side Pagination for Albums (shows ALL albums by default, including legacy/undated)
 $search = trim($_GET['search'] ?? '');
 $filterInst = ($prefix === 'all') ? trim($_GET['inst'] ?? '') : '';
-$isFiltered = ($search !== '' || $filterInst !== '');
+$filterYear = trim($_GET['year'] ?? '');
+$isFiltered = ($search !== '' || $filterInst !== '' || $filterYear !== '');
 $pg = getPaginationState(10);
+
+$availableYears = [];
+try {
+    $availableYears = $pdo->query("SELECT DISTINCT YEAR(album_date) AS yr FROM `gallery_albums` WHERE album_date IS NOT NULL AND album_date != '0000-00-00' ORDER BY yr DESC")->fetchAll(PDO::FETCH_COLUMN);
+} catch (PDOException $e) {
+    error_log('album_years_fetch: ' . $e->getMessage());
+}
 
 $albums = [];
 $total_albums = 0;
@@ -449,6 +457,12 @@ try {
         $where[] = "LOWER(TRIM(COALESCE(a.institute_prefix, ''))) IN (:prefix, 'all', '')";
         $binds[':prefix'] = $normalizedPrefix;
     }
+    if ($filterYear === 'none') {
+        $where[] = "(a.album_date IS NULL OR a.album_date = '0000-00-00')";
+    } elseif (preg_match('/^\d{4}$/', $filterYear)) {
+        $where[] = "YEAR(a.album_date) = :album_year";
+        $binds[':album_year'] = (int)$filterYear;
+    }
     if ($search !== '') {
         $where[] = "(a.album_name LIKE :search1 OR a.description LIKE :search2)";
         $binds[':search1'] = '%' . $search . '%';
@@ -466,13 +480,14 @@ try {
     $stmt = $pdo->prepare("
         SELECT a.*,
                (SELECT COUNT(*) FROM `gallery_photos` p WHERE p.album_id = a.id) AS photo_count,
+               (SELECT COUNT(*) FROM `gallery_photos` lp WHERE lp.album_id = a.id AND lp.photo_path LIKE 'gallery/%') AS legacy_photo_count,
                COALESCE(
                    (SELECT cp.photo_path FROM `gallery_photos` cp WHERE cp.id = a.cover_photo_id LIMIT 1),
                    (SELECT fp.photo_path FROM `gallery_photos` fp WHERE fp.album_id = a.id ORDER BY fp.id DESC LIMIT 1)
                ) AS cover_photo_path
         FROM `gallery_albums` a
         $whereSql
-        ORDER BY a.album_date DESC, a.id DESC
+        ORDER BY (a.album_date IS NULL OR a.album_date = '0000-00-00') ASC, a.album_date DESC, a.id DESC
         LIMIT :limit OFFSET :offset
     ");
     $stmt->bindValue(':limit', $pg['per_page'], PDO::PARAM_INT);
@@ -717,6 +732,17 @@ function buildSafePhotoSrc(?string $rawPath): array {
                         'options' => $instOpts,
                     ];
                 }
+                $yearOpts = ['' => 'All Years'];
+                foreach ($availableYears as $yr) {
+                    $yearOpts[(string)$yr] = (string)$yr;
+                }
+                $yearOpts['none'] = 'No Date (Legacy)';
+                $albumFilters[] = [
+                    'name' => 'year',
+                    'label' => 'Year',
+                    'value' => $filterYear,
+                    'options' => $yearOpts,
+                ];
                 renderListToolbar([
                     'action' => 'gallery_albums_management.php',
                     'search' => $search,
@@ -743,9 +769,15 @@ function buildSafePhotoSrc(?string $rawPath): array {
                             <?php foreach ($albums as $al):
                                 $alId = (int)$al['id'];
                                 $alCount = (int)($al['photo_count'] ?? 0);
+                                $alLegacyCount = (int)($al['legacy_photo_count'] ?? 0);
+                                $hasDate = ($al['album_date'] && strpos($al['album_date'], '0000-00-00') !== 0);
+                                $isLegacyAlbum = (!$hasDate || $alLegacyCount > 0);
                                 $alSelectUrl = buildNavUrl('gallery_albums_management.php?album_id=' . $alId);
                                 $alJson = htmlspecialchars(json_encode($al, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP), ENT_QUOTES, 'UTF-8');
                                 [$coverSrc, $coverExists] = buildSafePhotoSrc($al['cover_photo_path'] ?? '');
+                                $deleteMsg = $alLegacyCount > 0
+                                    ? "Delete album \"{$al['album_name']}\" and its {$alCount} photo(s)? This also deletes the original photo files in /gallery/. This cannot be undone."
+                                    : "Delete album \"{$al['album_name']}\" and its {$alCount} photo(s)? This cannot be undone.";
                             ?>
                                 <div class="album-card-item <?= $album_id === $alId ? 'is-active' : '' ?>"
                                      data-album-url="<?= htmlspecialchars($alSelectUrl, ENT_QUOTES, 'UTF-8') ?>"
@@ -766,11 +798,16 @@ function buildSafePhotoSrc(?string $rawPath): array {
                                     <div class="album-card-body">
                                         <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
                                             <h3 class="h6 fw-bold mb-0" style="color: #024283;"><?= htmlspecialchars($al['album_name']) ?></h3>
-                                            <span class="badge bg-light text-dark border flex-shrink-0"><?= htmlspecialchars(getInstituteLabel($al['institute_prefix'] ?? 'uoh')) ?></span>
+                                            <div class="d-flex flex-column align-items-end gap-1 flex-shrink-0">
+                                                <span class="badge bg-light text-dark border"><?= htmlspecialchars(getInstituteLabel($al['institute_prefix'] ?? 'uoh')) ?></span>
+                                                <?php if ($isLegacyAlbum): ?>
+                                                    <span class="badge badge-pastel-slate">Legacy</span>
+                                                <?php endif; ?>
+                                            </div>
                                         </div>
                                         <small class="text-muted d-block">
                                             <i class="fa-regular fa-calendar me-1" aria-hidden="true"></i>
-                                            <?= ($al['album_date'] && strpos($al['album_date'], '0000-00-00') !== 0) ? date('M d, Y', strtotime($al['album_date'])) : 'No Date' ?>
+                                            <?= $hasDate ? date('M d, Y', strtotime($al['album_date'])) : 'No Date' ?>
                                         </small>
                                     </div>
                                     <div class="album-card-footer" onclick="event.stopPropagation();">
@@ -787,7 +824,7 @@ function buildSafePhotoSrc(?string $rawPath): array {
                                                     data-id="<?= $alId ?>"
                                                     data-action-name="delete_album"
                                                     data-item-name="<?= htmlspecialchars($al['album_name']) ?>"
-                                                    data-delete-message="Delete album &quot;<?= htmlspecialchars($al['album_name']) ?>&quot; and its <?= $alCount ?> photo(s)? This cannot be undone."
+                                                    data-delete-message="<?= htmlspecialchars($deleteMsg, ENT_QUOTES, 'UTF-8') ?>"
                                                     data-form-action="<?= htmlspecialchars(buildNavUrl('gallery_albums_management.php' . ($album_id ? '?album_id=' . $album_id : ''))) ?>"
                                                     data-bs-toggle="tooltip" title="Delete album" aria-label="Delete <?= htmlspecialchars($al['album_name']) ?>">
                                                 <i class="fa-solid fa-trash" aria-hidden="true"></i>
@@ -799,7 +836,7 @@ function buildSafePhotoSrc(?string $rawPath): array {
                         </div>
                     <?php endif; ?>
                 </div>
-                <?php if ($total_albums > 0) renderPaginationBar($page, $total_pages, $total_albums, $pg['per_page'], ['search' => $search, 'inst' => $filterInst, 'album_id' => $album_id ?: ''], 'albums'); ?>
+                <?php if ($total_albums > 0) renderPaginationBar($page, $total_pages, $total_albums, $pg['per_page'], ['search' => $search, 'inst' => $filterInst, 'year' => $filterYear, 'album_id' => $album_id ?: ''], 'albums'); ?>
             </div>
 
         </div>

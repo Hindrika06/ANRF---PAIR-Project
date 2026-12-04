@@ -29,4 +29,10 @@ Execute the PHP migration runners from the repository root in this order:
    ```
    Checks table and column existence individually and prints one status line per check.
 
+4. **Legacy Gallery Import — Import `/gallery/*` folders into `gallery_albums` and `gallery_photos`:**
+   ```bash
+   php migrations/20261205_import_legacy_gallery.php
+   ```
+   Idempotently imports the 3 legacy gallery folders (`album_date = NULL`, `institute_prefix = 'all'`). Skips existing albums and photos on re-runs.
+
 *(Running Phase 2 before Phase 3 is also safe: any table not yet present is cleanly skipped by Phase 2 and then created with all columns by Phase 3.)*
