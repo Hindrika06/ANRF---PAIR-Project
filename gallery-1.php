@@ -228,6 +228,7 @@
 
                 $dbAlbums = [];
                 $seenAlbumNames = [];
+                $seenLegacyFolders = [];
                 try {
                     $stmt = $pdo->query("SELECT * FROM `gallery_albums` ORDER BY (album_date IS NULL OR album_date = '0000-00-00') ASC, album_date DESC, id DESC");
                     $dbAlbums = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -237,12 +238,19 @@
 
                 if (!empty($dbAlbums)):
                     foreach ($dbAlbums as $alb):
-                        $seenAlbumNames[strtolower(trim((string)$alb['album_name']))] = true;
                         $alb_id = $alb['id'];
                         $stmt = $pdo->prepare("SELECT * FROM `gallery_photos` WHERE album_id = ? ORDER BY id ASC");
                         $stmt->execute([$alb_id]);
                         $photos = $stmt->fetchAll(PDO::FETCH_ASSOC);
                         if (!empty($photos)):
+                            $seenAlbumNames[strtolower(trim((string)$alb['album_name']))] = true;
+                            foreach ($photos as $phRow) {
+                                $normPh = ltrim(str_replace('\\', '/', trim((string)($phRow['photo_path'] ?? ''))), '/');
+                                if (strpos($normPh, 'gallery/') === 0) {
+                                    $dirPart = strtolower(dirname($normPh));
+                                    $seenLegacyFolders[$dirPart] = true;
+                                }
+                            }
                             // Reorder for PAIR Office Inauguration Photos: move golden shawl image to index 0
                             if ($alb['album_name'] === "PAIR Office Inauguration Photos") {
                                 $foundIdx = -1;
@@ -305,7 +313,9 @@
                     "Osmania University Two Day National Workshop" => "gallery/osmania University two day national workshop",
                 ];
                 foreach ($events as $eventName => $folder):
-                    if (isset($seenAlbumNames[strtolower(trim($eventName))])) {
+                    $normEventName = strtolower(trim($eventName));
+                    $normFolder = strtolower(rtrim(str_replace('\\', '/', $folder), '/'));
+                    if (isset($seenAlbumNames[$normEventName]) || isset($seenLegacyFolders[$normFolder])) {
                         continue;
                     }
                     if (is_dir($folder)):
