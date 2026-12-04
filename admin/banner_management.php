@@ -666,7 +666,6 @@ body,
     color: #000000 !important;
 }
 .pages-card,
-.pages-toolbar,
 .pages-pagination-bar,
 .pages-empty-state {
     background-color: #ffffff !important;
@@ -711,7 +710,7 @@ body,
 }
 .pages-table tbody tr:hover,
 .pages-table tbody tr:hover td {
-    background-color: #ffffff !important;
+    background-color: #dbeafe !important;
 }
 .drag-handle {
     color: #000000 !important;

@@ -405,12 +405,6 @@ include 'loader.php';
 
 <link rel="stylesheet" href="vendor/bootstrap-select/css/bootstrap-select.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
-<style>
-    .pages-stat-card.purple { background: #024283; }
-    .pages-stat-card.blue { background: #0856a4; }
-    .pages-stat-card.amber { background: #a16207; }
-    .pages-stat-card.green { background: #047857; }
-</style>
 
 <div id="main-wrapper" class="view-calendar">
     <div class="content-body default-height">
@@ -429,26 +423,26 @@ include 'loader.php';
             <!-- KPI Cards Row -->
             <div class="row mb-4">
                 <div class="col-xl-3 col-sm-6 mb-3">
-                    <div class="card pages-stat-card purple text-center">
-                        <div class="small opacity-90 mb-1"><i class="fa-solid fa-calendar-days me-1"></i> Total Events</div>
+                    <div class="card stat-card stat-card-1 text-center">
+                        <div class="small fw-semibold mb-1"><i class="fa-solid fa-calendar-days me-1"></i> Total Events</div>
                         <div class="fs-2 fw-bold"><?= (int)$total_events ?></div>
                     </div>
                 </div>
                 <div class="col-xl-3 col-sm-6 mb-3">
-                    <div class="card pages-stat-card blue text-center">
-                        <div class="small opacity-90 mb-1"><i class="fa-solid fa-hourglass-start me-1"></i> Upcoming</div>
+                    <div class="card stat-card stat-card-2 text-center">
+                        <div class="small fw-semibold mb-1"><i class="fa-solid fa-hourglass-start me-1"></i> Upcoming</div>
                         <div class="fs-2 fw-bold"><?= (int)$upcoming_count ?></div>
                     </div>
                 </div>
                 <div class="col-xl-3 col-sm-6 mb-3">
-                    <div class="card pages-stat-card amber text-center">
-                        <div class="small opacity-90 mb-1"><i class="fa-solid fa-circle-play me-1"></i> Ongoing</div>
+                    <div class="card stat-card stat-card-3 text-center">
+                        <div class="small fw-semibold mb-1"><i class="fa-solid fa-circle-play me-1"></i> Ongoing</div>
                         <div class="fs-2 fw-bold"><?= (int)$ongoing_count ?></div>
                     </div>
                 </div>
                 <div class="col-xl-3 col-sm-6 mb-3">
-                    <div class="card pages-stat-card green text-center">
-                        <div class="small opacity-90 mb-1"><i class="fa-solid fa-calendar-check me-1"></i> Completed</div>
+                    <div class="card stat-card stat-card-4 text-center">
+                        <div class="small fw-semibold mb-1"><i class="fa-solid fa-calendar-check me-1"></i> Completed</div>
                         <div class="fs-2 fw-bold"><?= (int)$completed_count ?></div>
                     </div>
                 </div>

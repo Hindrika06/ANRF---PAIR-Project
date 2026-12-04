@@ -362,11 +362,6 @@ include 'loader.php';
 ?>
 
 <link rel="stylesheet" href="vendor/bootstrap-select/css/bootstrap-select.min.css">
-<style>
-    .pages-stat-card.purple { background: #024283; }
-    .pages-stat-card.green { background: #047857; }
-    .pages-stat-card.slate { background: #0b2e5c; }
-</style>
 
 <div id="main-wrapper" class="view-team">
     <div class="content-body default-height">
@@ -385,20 +380,20 @@ include 'loader.php';
             <!-- KPI Row -->
             <div class="row mb-4">
                 <div class="col-xl-4 col-sm-6 mb-3">
-                    <div class="card pages-stat-card purple text-center">
-                        <div class="small opacity-90 mb-1"><i class="fa-solid fa-users me-1"></i> Total Team Members</div>
+                    <div class="card stat-card stat-card-1 text-center">
+                        <div class="small fw-semibold mb-1"><i class="fa-solid fa-users me-1"></i> Total Team Members</div>
                         <div class="fs-2 fw-bold"><?= (int)$total_members ?></div>
                     </div>
                 </div>
                 <div class="col-xl-4 col-sm-6 mb-3">
-                    <div class="card pages-stat-card green text-center">
-                        <div class="small opacity-90 mb-1"><i class="fa-solid fa-user-check me-1"></i> Active (Public)</div>
+                    <div class="card stat-card stat-card-2 text-center">
+                        <div class="small fw-semibold mb-1"><i class="fa-solid fa-user-check me-1"></i> Active (Public)</div>
                         <div class="fs-2 fw-bold"><?= (int)$active_count ?></div>
                     </div>
                 </div>
                 <div class="col-xl-4 col-sm-6 mb-3">
-                    <div class="card pages-stat-card slate text-center">
-                        <div class="small opacity-90 mb-1"><i class="fa-solid fa-user-slash me-1"></i> Inactive (Hidden)</div>
+                    <div class="card stat-card stat-card-3 text-center">
+                        <div class="small fw-semibold mb-1"><i class="fa-solid fa-user-slash me-1"></i> Inactive (Hidden)</div>
                         <div class="fs-2 fw-bold"><?= (int)$inactive_count ?></div>
                     </div>
                 </div>

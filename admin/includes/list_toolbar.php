@@ -70,7 +70,7 @@ if (!function_exists('renderListToolbar')) {
             }
         }
         ?>
-        <div class="pages-toolbar">
+        <div class="pages-toolbar toolbar-box">
             <form method="GET" action="<?= htmlspecialchars($action, ENT_QUOTES, 'UTF-8') ?>" class="row g-2 align-items-center">
                 <?php if (function_exists('isSuperAdmin') && isSuperAdmin() && function_exists('resolveAdminPrefix')): ?>
                     <input type="hidden" name="prefix" value="<?= htmlspecialchars(resolveAdminPrefix(), ENT_QUOTES, 'UTF-8') ?>">

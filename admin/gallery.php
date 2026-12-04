@@ -237,7 +237,6 @@ $isFiltered = ($search !== '' || $filterCategory !== '' || $filterInstitute !== 
     .cat-pill { display: inline-block; font-size: 10px; font-weight: 700; color: #0d47a1; background-color: #e3f2fd; padding: 3px 9px; border-radius: 20px; text-transform: uppercase; letter-spacing: 0.04em; }
     .drive-link-btn { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: #166534; background: #dcfce7; padding: 4px 10px; border-radius: 6px; text-decoration: none !important; }
     .drive-link-btn:hover { background: #bbf7d0; color: #166534; }
-    .pages-stat-card.teal { background: #0f766e; }
 </style>
 
 <div id="main-wrapper">
@@ -257,26 +256,26 @@ $isFiltered = ($search !== '' || $filterCategory !== '' || $filterInstitute !== 
             <!-- ── KPI CARDS ── -->
             <div class="row mb-4">
                 <div class="col-xl-3 col-sm-6 mb-3">
-                    <div class="card pages-stat-card teal text-center">
-                        <div class="small opacity-90 mb-1"><i class="fa-solid fa-camera me-1"></i> Total Events</div>
+                    <div class="card stat-card stat-card-1 text-center">
+                        <div class="small fw-semibold mb-1"><i class="fa-solid fa-camera me-1"></i> Total Events</div>
                         <div class="fs-2 fw-bold"><?= $total_events ?></div>
                     </div>
                 </div>
                 <div class="col-xl-3 col-sm-6 mb-3">
-                    <div class="card pages-stat-card teal text-center">
-                        <div class="small opacity-90 mb-1"><i class="fa-solid fa-user-tie me-1"></i> Coordinators</div>
+                    <div class="card stat-card stat-card-2 text-center">
+                        <div class="small fw-semibold mb-1"><i class="fa-solid fa-user-tie me-1"></i> Coordinators</div>
                         <div class="fs-2 fw-bold"><?= $total_coordinators ?></div>
                     </div>
                 </div>
                 <div class="col-xl-3 col-sm-6 mb-3">
-                    <div class="card pages-stat-card teal text-center">
-                        <div class="small opacity-90 mb-1"><i class="fa-solid fa-calendar-check me-1"></i> Upcoming</div>
+                    <div class="card stat-card stat-card-3 text-center">
+                        <div class="small fw-semibold mb-1"><i class="fa-solid fa-calendar-check me-1"></i> Upcoming</div>
                         <div class="fs-2 fw-bold"><?= $upcoming_count ?></div>
                     </div>
                 </div>
                 <div class="col-xl-3 col-sm-6 mb-3">
-                    <div class="card pages-stat-card teal text-center">
-                        <div class="small opacity-90 mb-1"><i class="fa-solid fa-layer-group me-1"></i> Categories</div>
+                    <div class="card stat-card stat-card-4 text-center">
+                        <div class="small fw-semibold mb-1"><i class="fa-solid fa-layer-group me-1"></i> Categories</div>
                         <div class="fs-2 fw-bold"><?= $total_categories ?></div>
                     </div>
                 </div>

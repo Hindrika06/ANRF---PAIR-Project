@@ -104,18 +104,38 @@
 }
 
 /* Unified List Toolbar */
-.pages-toolbar {
-    background-color: var(--white);
-    border-bottom: 1px solid var(--brand-blue);
+.pages-toolbar,
+.toolbar-box {
+    background-color: var(--pastel-blue-pill-bg) !important;
+    border: 1px solid var(--brand-blue) !important;
+    border-bottom: 1px solid var(--brand-blue) !important;
     padding: 14px 20px;
 }
 
 .pages-toolbar .form-control,
-.pages-toolbar .form-select {
-    border-color: var(--brand-blue);
+.pages-toolbar .form-select,
+.toolbar-box .form-control,
+.toolbar-box .form-select {
+    border: 1px solid var(--brand-blue) !important;
     font-size: 0.875rem;
-    color: var(--black);
-    background-color: var(--white);
+    color: var(--black) !important;
+    background-color: var(--white) !important;
+}
+
+.pages-toolbar .btn-outline-primary,
+.toolbar-box .btn-outline-primary {
+    background-color: var(--white) !important;
+    color: var(--brand-blue) !important;
+    border: 1px solid var(--brand-blue) !important;
+}
+
+.pages-toolbar .btn-outline-primary:hover,
+.pages-toolbar .btn-outline-primary:focus,
+.toolbar-box .btn-outline-primary:hover,
+.toolbar-box .btn-outline-primary:focus {
+    background-color: var(--brand-blue) !important;
+    color: var(--white) !important;
+    border-color: var(--brand-blue) !important;
 }
 
 .pages-toolbar .form-control:focus,
@@ -154,8 +174,9 @@
     font-size: 0.86rem;
 }
 
-.pages-table tbody tr:hover {
-    background-color: var(--pastel-blue-bg) !important;
+.pages-table tbody tr:hover,
+.pages-table tbody tr:hover td {
+    background-color: var(--pastel-blue-pill-bg) !important;
 }
 
 /* Consistent Row Action Icon Buttons */
@@ -297,12 +318,14 @@
 }
 
 /* KPI Summary Mini-Cards */
-.pages-stat-card {
+.pages-stat-card,
+.stat-card {
     border-radius: 14px !important;
     padding: 18px 20px;
-    color: var(--white);
-    border: none;
-    box-shadow: 0 4px 14px var(--shadow-hover);
+    background-color: var(--pastel-blue-pill-bg) !important;
+    color: var(--brand-blue) !important;
+    border: 1px solid var(--brand-blue) !important;
+    box-shadow: none !important;
     height: 100%;
 }
 
@@ -721,6 +744,60 @@ input[type="file"].form-control::-webkit-file-upload-button {
 
 .content-body .card {
     background-color: var(--white) !important;
+}
+
+.content-body .institute-banner {
+    background: var(--pastel-blue-pill-bg) !important;
+    border: 1px solid var(--brand-blue) !important;
+    box-shadow: none !important;
+}
+
+.content-body .institute-banner .institute-banner-label,
+.content-body .institute-banner .institute-banner-name {
+    color: var(--brand-blue) !important;
+}
+
+.content-body .institute-banner .institute-select-dropdown {
+    background-color: var(--white) !important;
+    border: 1px solid var(--brand-blue) !important;
+    color: var(--black) !important;
+}
+
+.content-body .card.stat-card,
+.content-body .stat-card {
+    background-color: var(--pastel-blue-pill-bg) !important;
+    color: var(--brand-blue) !important;
+    border: 1px solid var(--brand-blue) !important;
+    box-shadow: none !important;
+}
+
+.content-body .card.stat-card i,
+.content-body .stat-card i {
+    color: inherit !important;
+}
+
+.content-body .card.stat-card.stat-card-1,
+.content-body .stat-card.stat-card-1 {
+    background-color: var(--pastel-blue-pill-bg) !important;
+    color: var(--pastel-blue-text) !important;
+}
+
+.content-body .card.stat-card.stat-card-2,
+.content-body .stat-card.stat-card-2 {
+    background-color: var(--pastel-green-bg) !important;
+    color: var(--pastel-green-text) !important;
+}
+
+.content-body .card.stat-card.stat-card-3,
+.content-body .stat-card.stat-card-3 {
+    background-color: var(--pastel-yellow-bg) !important;
+    color: var(--pastel-yellow-text) !important;
+}
+
+.content-body .card.stat-card.stat-card-4,
+.content-body .stat-card.stat-card-4 {
+    background-color: var(--pastel-red-bg) !important;
+    color: var(--pastel-red-text) !important;
 }
 
 .content-body a {
