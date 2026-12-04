@@ -340,7 +340,7 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['f
 
             $msg = "Album \"{$album_name}\" created";
             if ($uploadedCount > 0 || !empty($skippedReasons)) {
-                $msg .= " ({$uploadedCount} photo" . ($uploadedCount === 1 ? '' : 's') . " uploaded";
+                $msg .= " ({$uploadedCount} uploaded";
                 if (!empty($skippedReasons)) {
                     $msg .= ", " . count($skippedReasons) . " skipped: " . implode('; ', $skippedReasons);
                 }
@@ -404,9 +404,9 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['f
         }
 
         $skipMsg = !empty($skippedReasons)
-            ? ', ' . count($skippedReasons) . ' skipped: ' . implode('; ', $skippedReasons)
+            ? ', ' . count($skippedReasons) . ' skipped (' . implode('; ', $skippedReasons) . ')'
             : '';
-        setFlash(!empty($skippedReasons) ? 'warning' : 'success', "{$uploadedCount} photo(s) uploaded{$skipMsg}.");
+        setFlash(!empty($skippedReasons) ? 'warning' : 'success', "{$uploadedCount} uploaded{$skipMsg}.");
         $redir = buildNavUrl('gallery_albums_management.php?album_id=' . $album_id);
         if ($isAjax) {
             header('Content-Type: application/json');
