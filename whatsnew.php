@@ -5,20 +5,40 @@ if (!isset($pdo)) {
 }
 
 $tickerItems = [];
+$seenTickerKeys = [];
+$suppressedLegacyKeys = [];
+
+$normalizeTickerTitle = function ($text) {
+    $clean = trim((string)preg_replace('/\s+/u', ' ', (string)$text));
+    return function_exists('mb_strtolower') ? mb_strtolower($clean, 'UTF-8') : strtolower($clean);
+};
+
 try {
-    // 1. Fetch active announcements ordered by sort_order ASC, id DESC (fallback cleanly if sort_order not migrated)
+    // 1. Fetch announcements (include sort_order NULL items deterministically after numbered items; keep inactive hidden)
     try {
-        $stmtAnn = $pdo->query("SELECT title, link FROM `announcements` WHERE is_active = 1 ORDER BY sort_order ASC, id DESC");
+        $stmtAnn = $pdo->query("SELECT title, link, is_active FROM `announcements` ORDER BY (sort_order IS NULL) ASC, sort_order ASC, id DESC");
     } catch (PDOException $eCol) {
-        $stmtAnn = $pdo->query("SELECT title, link FROM `announcements` WHERE is_active = 1 ORDER BY id DESC");
+        $stmtAnn = $pdo->query("SELECT title, link, is_active FROM `announcements` ORDER BY id DESC");
     }
     while ($ann = $stmtAnn->fetch(PDO::FETCH_ASSOC)) {
+        $key = $normalizeTickerTitle($ann['title'] ?? '');
+        if ($key === '') {
+            continue;
+        }
+        if ((int)($ann['is_active'] ?? 0) !== 1) {
+            $suppressedLegacyKeys[$key] = true;
+            continue;
+        }
+        if (isset($seenTickerKeys[$key])) {
+            continue;
+        }
+        $seenTickerKeys[$key] = true;
         $tickerItems[] = [
             'title' => $ann['title'],
             'link'  => $ann['link'] ?: 'conferences.php'
         ];
     }
-} catch (PDOException $e) {
+} catch (Throwable $e) {
     // Silently handle if database error
 }
 
@@ -27,13 +47,43 @@ try {
     $stmtEvt = $pdo->query("SELECT id, title, event_date, end_time, venue FROM `events` WHERE publish_status = 1 ORDER BY event_date ASC");
     while ($evt = $stmtEvt->fetch(PDO::FETCH_ASSOC)) {
         $dateStr = date("M d, Y", strtotime($evt['event_date']));
+        $evtTitle = "📢 " . $evt['title'] . " – " . $dateStr . " at " . $evt['venue'];
+        $key = $normalizeTickerTitle($evtTitle);
+        if (isset($seenTickerKeys[$key])) {
+            continue;
+        }
+        $seenTickerKeys[$key] = true;
         $tickerItems[] = [
-            'title' => "📢 " . $evt['title'] . " – " . $dateStr . " at " . $evt['venue'],
+            'title' => $evtTitle,
             'link'  => "event-detail.php?id=" . $evt['id']
         ];
     }
-} catch (PDOException $e) {
+} catch (Throwable $e) {
     // Silently handle if database error
+}
+
+// 3. Keep legacy hard-coded ticker items together with DB items (with no duplicates)
+$legacyTickerItems = [
+    [
+        'title' => '📢 Webinar on SMART NANO BIOSENSORS – May 20, 2026',
+        'link'  => 'event-detail.html',
+    ],
+    [
+        'title' => '🎓 Osmania University Education Week: May 11–17, 2026',
+        'link'  => 'events_activities.php',
+    ],
+    [
+        'title' => '📸 New Event Photos Uploaded in Gallery',
+        'link'  => 'gallery.php',
+    ],
+];
+foreach ($legacyTickerItems as $leg) {
+    $key = $normalizeTickerTitle($leg['title']);
+    if (isset($seenTickerKeys[$key]) || isset($suppressedLegacyKeys[$key])) {
+        continue;
+    }
+    $seenTickerKeys[$key] = true;
+    $tickerItems[] = $leg;
 }
 ?>
         <div class="whatsnew-bar">

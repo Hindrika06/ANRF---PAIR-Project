@@ -230,7 +230,7 @@ try {
     $page = min($pg['page'], $total_pages);
     $offset = ($page - 1) * $pg['per_page'];
 
-    $orderExpr = $hasSortOrder ? 'ORDER BY sort_order ASC, id DESC' : 'ORDER BY id DESC';
+    $orderExpr = $hasSortOrder ? 'ORDER BY (sort_order IS NULL) ASC, sort_order ASC, id DESC' : 'ORDER BY id DESC';
     $stmt = $pdo->prepare("SELECT * FROM `announcements` $whereSql $orderExpr LIMIT :limit OFFSET :offset");
     $stmt->bindValue(':limit', $pg['per_page'], PDO::PARAM_INT);
     $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
@@ -247,7 +247,7 @@ try {
 $liveTickerItems = [];
 $eventLinkOptions = [];
 try {
-    $previewOrder = $hasSortOrder ? 'ORDER BY sort_order ASC, id DESC' : 'ORDER BY id DESC';
+    $previewOrder = $hasSortOrder ? 'ORDER BY (sort_order IS NULL) ASC, sort_order ASC, id DESC' : 'ORDER BY id DESC';
     $liveTickerItems = $pdo->query("SELECT title, link FROM `announcements` WHERE is_active = 1 $previewOrder LIMIT 12")->fetchAll(PDO::FETCH_ASSOC);
 } catch (PDOException $e) {
     error_log('ticker_preview_fetch: ' . $e->getMessage());
