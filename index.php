@@ -26,7 +26,7 @@ try {
               AND LOWER(TRIM(COALESCE(institute_prefix, ''))) IN (:prefix, 'all', '')
               AND (start_datetime IS NULL OR start_datetime = '0000-00-00 00:00:00' OR start_datetime <= :now1)
               AND (end_datetime IS NULL OR end_datetime = '0000-00-00 00:00:00' OR end_datetime >= :now2)
-            ORDER BY display_order ASC, start_datetime DESC, id DESC
+            ORDER BY (display_order IS NULL) ASC, display_order ASC, start_datetime DESC, id DESC
         ");
         $stmt->execute([':prefix' => $reqPrefix, ':now1' => $nowStr, ':now2' => $nowStr]);
     } else {
@@ -35,7 +35,7 @@ try {
             WHERE status = 'Active'
               AND (start_datetime IS NULL OR start_datetime = '0000-00-00 00:00:00' OR start_datetime <= :now1)
               AND (end_datetime IS NULL OR end_datetime = '0000-00-00 00:00:00' OR end_datetime >= :now2)
-            ORDER BY display_order ASC, start_datetime DESC, id DESC
+            ORDER BY (display_order IS NULL) ASC, display_order ASC, start_datetime DESC, id DESC
         ");
         $stmt->execute([':now1' => $nowStr, ':now2' => $nowStr]);
     }
@@ -62,7 +62,7 @@ try {
         }
         $sliderImages = array_merge($defaultSlide, $activeSlides);
     }
-} catch (PDOException $e) {
+} catch (Throwable $e) {
     $sliderImages = $defaultSlide;
 }
 ?>
