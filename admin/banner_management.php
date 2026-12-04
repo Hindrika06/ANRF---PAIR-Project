@@ -627,9 +627,249 @@ try {
     left: 0;
     right: 0;
     z-index: 3;
-    background: linear-gradient(transparent, rgba(15, 23, 42, 0.85));
+    background: linear-gradient(rgba(255, 255, 255, 0), rgba(15, 23, 42, 0.85));
     padding: 12px;
-    color: #fff;
+    color: #ffffff;
+}
+
+/* Remove grey surfaces, borders, placeholders, and helper text on Homepage Banners & its modals */
+body,
+#main-wrapper,
+.content-body,
+.container-fluid,
+.footer {
+    background-color: #ffffff !important;
+    color: #0f172a;
+}
+.footer .copyright,
+.footer .copyright p {
+    color: #0f172a !important;
+}
+.page-titles,
+.page-titles .breadcrumb {
+    background-color: #ffffff !important;
+}
+.page-titles .breadcrumb .breadcrumb-item,
+.page-titles .breadcrumb .breadcrumb-item.active,
+.page-titles .breadcrumb .breadcrumb-item + .breadcrumb-item::before {
+    color: #0f172a !important;
+}
+.page-titles .breadcrumb .breadcrumb-item a {
+    color: #024283 !important;
+}
+.pages-page-title,
+.pages-page-help,
+.pages-pagination-bar,
+.pages-pagination-bar .text-muted,
+.pages-table tbody td,
+.pages-table .text-muted,
+.pages-table .text-secondary,
+.pages-empty-state h5,
+.pages-empty-state p {
+    color: #0f172a !important;
+}
+.pages-card,
+.pages-toolbar,
+.pages-pagination-bar,
+.pages-empty-state {
+    background-color: #ffffff !important;
+    border-color: #024283 !important;
+}
+.pages-empty-state-icon {
+    background-color: #ffffff !important;
+    color: #024283 !important;
+    border: 1px solid #024283 !important;
+}
+.pages-card .border-bottom {
+    border-bottom-color: #024283 !important;
+}
+.pages-toolbar .input-group-text,
+.pages-toolbar .form-control,
+.pages-toolbar .form-select,
+.pages-pagination-bar .pagination .page-link {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+    border-color: #024283 !important;
+}
+.pages-pagination-bar .pagination .page-item.disabled .page-link {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+    border-color: #024283 !important;
+    opacity: 1 !important;
+}
+.pages-toolbar .btn-outline-secondary {
+    background-color: #ffffff !important;
+    color: #024283 !important;
+    border-color: #024283 !important;
+}
+.pages-toolbar .btn-outline-secondary:hover,
+.pages-toolbar .btn-outline-secondary:focus {
+    background-color: #024283 !important;
+    color: #ffffff !important;
+    border-color: #024283 !important;
+}
+.pages-table tbody td {
+    border-bottom-color: #024283 !important;
+    background-color: #ffffff !important;
+}
+.pages-table tbody tr:hover,
+.pages-table tbody tr:hover td {
+    background-color: #ffffff !important;
+}
+.drag-handle {
+    color: #0f172a !important;
+}
+.banner-order-badge,
+.js-move-banner {
+    background-color: #ffffff !important;
+    color: #024283 !important;
+    border: 1px solid #024283 !important;
+}
+.banner-order-badge {
+    color: #0f172a !important;
+}
+.js-move-banner:hover,
+.js-move-banner:focus {
+    background-color: #024283 !important;
+    color: #ffffff !important;
+}
+.btn-action-secondary {
+    background-color: #024283 !important;
+    color: #ffffff !important;
+    border: 1px solid #024283 !important;
+}
+.btn-action-secondary:hover,
+.btn-action-secondary:focus {
+    background-color: #064380 !important;
+    color: #ffffff !important;
+}
+[aria-label="Banner state counts"] a.badge {
+    color: #0f172a !important;
+}
+[aria-label="Banner state counts"] a.badge.badge-pastel-slate {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+    border: 1px solid #024283 !important;
+}
+
+/* Add / Edit Modal (#slideModal), View Modal (#kpiViewModal), Delete Modal (#sharedDeleteModal) */
+#slideModal .modal-content,
+#slideModal .modal-body,
+#slideModal .modal-footer,
+#kpiViewModal .modal-content,
+#kpiViewModal .modal-header,
+#kpiViewModal .modal-body,
+#kpiViewModal .modal-footer,
+#sharedDeleteModal .modal-content,
+#sharedDeleteModal .modal-header,
+#sharedDeleteModal .modal-body,
+#sharedDeleteModal .modal-footer {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+}
+#slideModal .modal-footer,
+#kpiViewModal .modal-header,
+#kpiViewModal .modal-footer {
+    border-color: #024283 !important;
+}
+#slideModal .border-start {
+    border-left-color: #024283 !important;
+}
+#slideModal #editModeHeader,
+#slideModal #bannerAdvancedSection {
+    background-color: #ffffff !important;
+    border: 1px solid #024283 !important;
+    color: #0f172a !important;
+}
+#slideModal #bannerAdvancedSection summary,
+#slideModal #bannerAdvancedSection summary i {
+    color: #024283 !important;
+}
+#slideModal .form-label,
+#slideModal .text-muted,
+#slideModal small,
+#slideModal #previewDimensionsBadge,
+#kpiViewModal .kpi-view-header-title,
+#kpiViewModal .kpi-view-header-sub,
+#kpiViewModal .kpi-view-label,
+#kpiViewModal .kpi-view-value,
+#kpiViewModal .kpi-view-value-longtext,
+#kpiViewModal .text-muted,
+#sharedDeleteModal .modal-title,
+#sharedDeleteModal .modal-body,
+#sharedDeleteModal .text-dark {
+    color: #0f172a !important;
+}
+#slideModal #previewDesc {
+    color: #ffffff !important;
+}
+#slideModal .form-control:focus,
+#slideModal .form-select:focus,
+.pages-toolbar .form-control:focus,
+.pages-toolbar .form-select:focus {
+    border-color: #024283 !important;
+    box-shadow: 0 0 0 3px rgba(2, 66, 131, 0.12) !important;
+}
+#slideModal .form-control,
+#slideModal .form-select,
+.pages-toolbar .form-control,
+.pages-toolbar .form-select {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+    border: 1px solid #024283 !important;
+}
+#slideModal .form-control:disabled,
+#slideModal .form-control[readonly],
+#slideModal .form-select:disabled {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+    border-color: #024283 !important;
+    opacity: 1 !important;
+}
+#slideModal .form-control::placeholder,
+.pages-toolbar .form-control::placeholder {
+    color: #0f172a !important;
+    opacity: 1 !important;
+}
+#slideModal input[type="file"] {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+    border: 1px solid #024283 !important;
+}
+#slideModal input[type="file"]::file-selector-button,
+#slideModal input[type="file"]::-webkit-file-upload-button {
+    background-color: #ffffff !important;
+    color: #024283 !important;
+    border: none !important;
+    border-right: 1px solid #024283 !important;
+    font-weight: 600;
+}
+#slideModal input[type="file"]::file-selector-button:hover,
+#slideModal input[type="file"]::-webkit-file-upload-button:hover {
+    background-color: #024283 !important;
+    color: #ffffff !important;
+}
+#slideModal .modal-footer .btn-light,
+#sharedDeleteModal .modal-footer .btn-light {
+    background-color: #ffffff !important;
+    color: #024283 !important;
+    border: 1px solid #024283 !important;
+    font-weight: 600;
+}
+#slideModal .modal-footer .btn-light:hover,
+#sharedDeleteModal .modal-footer .btn-light:hover {
+    background-color: #024283 !important;
+    color: #ffffff !important;
+    border-color: #024283 !important;
+}
+#kpiViewModal .kpi-view-field-item,
+#kpiViewModal .kpi-view-value-longtext,
+#kpiViewModal .kpi-view-img-preview {
+    background-color: #ffffff !important;
+    border-color: #024283 !important;
+}
+#kpiViewModal .kpi-view-value-longtext {
+    border-left: 3px solid #bc2121 !important;
 }
 </style>
 
@@ -763,7 +1003,7 @@ try {
                                 <tr <?= $canModify ? 'draggable="true" data-row-id="' . (int)$b['id'] . '"' : '' ?>>
                                     <td data-label="Poster">
                                         <a href="../<?= htmlspecialchars($b['image_path']) ?>" target="_blank" rel="noopener noreferrer">
-                                            <img src="../<?= htmlspecialchars($b['image_path']) ?>" alt="<?= htmlspecialchars($titleText) ?>" style="width: 75px; height: 50px; object-fit: contain; background: #f8fafc; border-radius: 6px; border: 1px solid #e2e8f0; padding: 2px;">
+                                            <img src="../<?= htmlspecialchars($b['image_path']) ?>" alt="<?= htmlspecialchars($titleText) ?>" style="width: 75px; height: 50px; object-fit: contain; background: #ffffff; border-radius: 6px; border: 1px solid #024283; padding: 2px;">
                                         </a>
                                     </td>
                                     <td data-label="Title">
@@ -780,7 +1020,7 @@ try {
                                         <?php endif; ?>
                                     </td>
                                     <td data-label="Institute">
-                                        <span class="badge bg-secondary">
+                                        <span class="badge text-white" style="background-color: #024283;">
                                             <?= htmlspecialchars(getInstituteLabel($b['institute_prefix'] ?? 'all')) ?>
                                         </span>
                                     </td>
