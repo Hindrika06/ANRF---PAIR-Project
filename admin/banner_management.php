@@ -429,8 +429,10 @@ if (!($isSuper && $prefix === 'all')) {
     $binds[':prefix'] = strtolower(trim($prefix));
 }
 if ($search !== '') {
-    $where[] = "(title LIKE :search OR short_description LIKE :search OR caption LIKE :search)";
-    $binds[':search'] = '%' . $search . '%';
+    $where[] = "(title LIKE :search1 OR short_description LIKE :search2 OR caption LIKE :search3)";
+    $binds[':search1'] = '%' . $search . '%';
+    $binds[':search2'] = '%' . $search . '%';
+    $binds[':search3'] = '%' . $search . '%';
 }
 if (in_array($filterStatus, ['Active', 'Inactive'], true)) {
     $where[] = "status = :status";
