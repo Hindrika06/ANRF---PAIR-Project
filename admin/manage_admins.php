@@ -237,8 +237,10 @@ try {
 
             <?php
             renderPagesHeader(
-                'Spoke Admins',
-                'Create, update, suspend, or remove university spoke administrator logins.'
+                'Manage Spoke Admins',
+                'Create, update, suspend, or remove university spoke administrator logins.',
+                '',
+                ''
             );
             renderFlashMessages($message);
             ?>

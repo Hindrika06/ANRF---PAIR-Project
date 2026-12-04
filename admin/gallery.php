@@ -248,7 +248,7 @@ $isFiltered = ($search !== '' || $filterCategory !== '' || $filterInstitute !== 
 
             <?php
             renderPagesHeader(
-                'Event Photo Links',
+                'Drive Event Links',
                 'Manage Google Drive photo folder links for past and upcoming events displayed in the public Gallery.'
             );
             renderFlashMessages($error);

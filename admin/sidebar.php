@@ -32,18 +32,17 @@ $kpiActive = in_array($currentPage, [
     'webinars.php',
     'internships.php',
     'progress_reports.php',
-    'collaborations_management.php',
-    'research_infrastructure.php',
     'sheets.php'
 ]);
 $pagesActive = isSuperAdmin() && in_array($currentPage, [
+    'collaborations_management.php',
+    'research_infrastructure.php',
     'gallery_albums_management.php',
     'gallery.php',
     'event_calendar.php',
     'banner_management.php',
     'announcements_management.php',
-    'team_management.php',
-    'manage_admins.php'
+    'team_management.php'
 ]);
 ?>
 
@@ -299,7 +298,7 @@ i.fas, i.far, i.fab, i.fa {
     filter: none !important;
 }
 .custom-sidebar ul.metismenu {
-    padding: 15px 10px;
+    padding: 15px 6px;
     list-style: none;
 }
 .custom-sidebar ul.metismenu li {
@@ -309,16 +308,21 @@ i.fas, i.far, i.fab, i.fa {
 
 /* --- Top-Level Parent Links --- */
 .custom-sidebar ul.metismenu > li > a {
-    display: flex;
-    align-items: center;
-    padding: 11px 16px;
+    display: flex !important;
+    align-items: center !important;
+    padding: 11px 8px 11px 14px !important;
     color: #cbd5e1 !important;
-    text-decoration: none;
+    text-decoration: none !important;
     border-radius: 8px;
     transition: all 0.25s ease;
-    font-weight: 600;
-    font-size: 13.5px;
+    font-weight: 600 !important;
+    font-size: 13px !important;
+    line-height: 1.3 !important;
     letter-spacing: 0.01em;
+    white-space: nowrap !important;
+}
+.custom-sidebar ul.metismenu > li > a .nav-text {
+    white-space: nowrap !important;
 }
 .custom-sidebar ul.metismenu > li > a:hover {
     background: rgba(255, 255, 255, 0.09);
@@ -326,11 +330,12 @@ i.fas, i.far, i.fab, i.fa {
     transform: translateX(3px);
 }
 .custom-sidebar ul.metismenu > li > a i {
-    font-size: 1.05rem;
-    margin-right: 11px;
-    width: 22px;
-    text-align: center;
-    flex-shrink: 0;
+    font-size: 1.05rem !important;
+    margin-right: 11px !important;
+    width: 22px !important;
+    min-width: 22px !important;
+    text-align: center !important;
+    flex-shrink: 0 !important;
     transition: color 0.25s ease;
 }
 .custom-sidebar ul.metismenu > li > a:hover i {
@@ -338,12 +343,12 @@ i.fas, i.far, i.fab, i.fa {
 }
 
 /* --- Parent Active State --- */
-.custom-sidebar ul.metismenu li.mm-active > a {
+.custom-sidebar ul.metismenu > li.mm-active > a {
     background: rgba(255, 255, 255, 0.16) !important;
     color: #ffffff !important;
     border-left: none !important;
     border: none !important;
-    padding-left: 16px !important;
+    padding-left: 14px !important;
     position: relative;
     overflow: hidden;
 }
@@ -398,7 +403,7 @@ i.fas, i.far, i.fab, i.fa {
    ═══════════════════════════════════════════════════════ */
 .nav-group-sub {
     border-left: none !important;
-    margin-left: 10px !important;
+    margin-left: 6px !important;
     margin-top: 4px !important;
     margin-bottom: 4px !important;
     padding: 2px 0 2px 0 !important;
@@ -459,10 +464,12 @@ i.fas, i.far, i.fab, i.fa {
 .nav-group-sub li.kpi-sub-link a {
     display: flex !important;
     align-items: center !important;
-    padding: 9px 14px !important;
+    padding: 9px 8px 9px 12px !important;
     color: #cbd5e1 !important;
     font-weight: 600 !important;
-    font-size: 13px !important;
+    font-size: 12.2px !important;
+    line-height: 1.3 !important;
+    white-space: nowrap !important;
     border-radius: 8px !important;
     text-decoration: none !important;
     transition: all 0.22s ease !important;
@@ -517,10 +524,12 @@ i.fas, i.far, i.fab, i.fa {
 .nav-group-sub li:not(.kpi-sub-link) a {
     display: flex !important;
     align-items: center !important;
-    padding: 9px 14px !important;
+    padding: 9px 8px 9px 12px !important;
     color: #cbd5e1 !important;
     font-weight: 600 !important;
-    font-size: 13px !important;
+    font-size: 12.2px !important;
+    line-height: 1.3 !important;
+    white-space: nowrap !important;
     border-radius: 8px !important;
     text-decoration: none !important;
     transition: all 0.22s ease !important;
@@ -755,22 +764,6 @@ i.fas, i.far, i.fab, i.fa {
                             <span class="nav-text">Progress Reports</span>
                         </a>
                     </li>
-                    <?php if (isSuperAdmin()): ?>
-                    <li class="kpi-sub-link kpi-sub-item-collabs <?= ($currentPage === 'collaborations_management.php') ? 'mm-active' : '' ?>">
-                        <a href="<?= $navUrl('collaborations_management.php') ?>">
-                            <i class="fas fa-handshake"></i>
-                            <span class="nav-text">Collaborations</span>
-                        </a>
-                    </li>
-                    <?php endif; ?>
-                    <?php if (isSuperAdmin()): ?>
-                    <li class="kpi-sub-link kpi-sub-item-research <?= ($currentPage === 'research_infrastructure.php') ? 'mm-active' : '' ?>">
-                        <a href="<?= $navUrl('research_infrastructure.php') ?>">
-                            <i class="fas fa-flask"></i>
-                            <span class="nav-text">Research &amp; Infrastructure</span>
-                        </a>
-                    </li>
-                    <?php endif; ?>
                     <li class="kpi-sub-link kpi-sub-item-patents <?= ($currentPage === 'sheets.php') ? 'mm-active' : '' ?>">
                         <a href="<?= $navUrl('sheets.php') ?>">
                             <i class="fas fa-file-excel"></i>
@@ -780,7 +773,7 @@ i.fas, i.far, i.fab, i.fa {
                 </ul>
             </li>
 
-            <?php /* ── Pages: Super Admin ONLY — rendered server-side, not CSS-hidden ── */ ?>
+            <?php /* ── Pages & Manage Spoke Admins: Super Admin ONLY — rendered server-side, not CSS-hidden ── */ ?>
             <?php if (isSuperAdmin()): ?>
             <!-- Pages Dropdown Group -->
             <li class="nav-group <?= $pagesActive ? 'mm-active' : '' ?>" id="nav-pages-group">
@@ -790,6 +783,18 @@ i.fas, i.far, i.fab, i.fa {
                     <i class="fas fa-chevron-down nav-arrow" id="pages-arrow" style="margin-left:auto; font-size:0.7rem;"></i>
                 </a>
                 <ul class="nav-group-sub mm-collapse <?= $pagesActive ? 'mm-show' : '' ?>" id="pages-sub" style="list-style:none; padding: 4px 0 4px 20px;">
+                    <li class="kpi-sub-link kpi-sub-item-collabs <?= ($currentPage === 'collaborations_management.php') ? 'mm-active' : '' ?>">
+                        <a href="<?= $navUrl('collaborations_management.php') ?>">
+                            <i class="fas fa-handshake"></i>
+                            <span class="nav-text">Collaborations</span>
+                        </a>
+                    </li>
+                    <li class="kpi-sub-link kpi-sub-item-research <?= ($currentPage === 'research_infrastructure.php') ? 'mm-active' : '' ?>">
+                        <a href="<?= $navUrl('research_infrastructure.php') ?>">
+                            <i class="fas fa-flask"></i>
+                            <span class="nav-text">Research &amp; Infrastructure</span>
+                        </a>
+                    </li>
                     <li class="kpi-sub-link kpi-sub-item-gallery <?= ($currentPage === 'gallery_albums_management.php') ? 'mm-active' : '' ?>">
                         <a href="<?= $navUrl('gallery_albums_management.php') ?>">
                             <i class="fas fa-images"></i>
@@ -799,7 +804,7 @@ i.fas, i.far, i.fab, i.fa {
                     <li class="kpi-sub-link kpi-sub-item-gallery <?= ($currentPage === 'gallery.php') ? 'mm-active' : '' ?>">
                         <a href="<?= $navUrl('gallery.php') ?>">
                             <i class="fas fa-link"></i>
-                            <span class="nav-text">Event Photo Links</span>
+                            <span class="nav-text">Drive Event Links</span>
                         </a>
                     </li>
                     <li class="kpi-sub-link kpi-sub-item-calendar <?= ($currentPage === 'event_calendar.php') ? 'mm-active' : '' ?>">
@@ -817,24 +822,26 @@ i.fas, i.far, i.fab, i.fa {
                     <li class="kpi-sub-link kpi-sub-item-tickers <?= ($currentPage === 'announcements_management.php') ? 'mm-active' : '' ?>">
                         <a href="<?= $navUrl('announcements_management.php') ?>">
                             <i class="fas fa-bullhorn"></i>
-                            <span class="nav-text">News Ticker</span>
+                            <span class="nav-text">Scrolling Ticker</span>
                         </a>
                     </li>
                     <li class="kpi-sub-link kpi-sub-item-team <?= ($currentPage === 'team_management.php') ? 'mm-active' : '' ?>">
                         <a href="<?= $navUrl('team_management.php') ?>">
                             <i class="fas fa-user-cog"></i>
-                            <span class="nav-text">Team Members</span>
-                        </a>
-                    </li>
-                    <li class="kpi-sub-link kpi-sub-item-patents <?= ($currentPage === 'manage_admins.php') ? 'mm-active' : '' ?>">
-                        <a href="<?= $navUrl('manage_admins.php') ?>">
-                            <i class="fas fa-users-cog"></i>
-                            <span class="nav-text">Spoke Admins</span>
+                            <span class="nav-text">Team Management</span>
                         </a>
                     </li>
                 </ul>
             </li>
-            <?php endif; /* isSuperAdmin() — Pages group */ ?>
+
+            <!-- Manage Spoke Admins (separate top-level item below Pages group, Hub only) -->
+            <li class="<?= ($currentPage === 'manage_admins.php') ? 'mm-active' : '' ?>">
+                <a href="<?= $navUrl('manage_admins.php') ?>">
+                    <i class="fas fa-users-cog"></i>
+                    <span class="nav-text">Manage Spoke Admins</span>
+                </a>
+            </li>
+            <?php endif; /* isSuperAdmin() — Pages group & Manage Spoke Admins */ ?>
         </ul>
 
         <!-- Logout Button Section -->

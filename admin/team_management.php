@@ -376,7 +376,7 @@ include 'loader.php';
 
             <?php
             renderPagesHeader(
-                'Team Members',
+                'Team Management',
                 'Manage faculty investigators, coordinators, staff, and scholars displayed on the public Team page.'
             );
             renderFlashMessages($error);

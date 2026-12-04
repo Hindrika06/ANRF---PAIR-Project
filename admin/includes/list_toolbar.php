@@ -8,13 +8,15 @@ if (!function_exists('renderPagesHeader')) {
     /**
      * Renders unified Breadcrumb + H1 + one-line help text + optional right-side action button.
      */
-    function renderPagesHeader(string $pageTitle, string $helpText, string $primaryCtaHtml = ''): void
+    function renderPagesHeader(string $pageTitle, string $helpText, string $primaryCtaHtml = '', string $parentCrumb = 'Pages'): void
     {
         ?>
         <div class="page-titles">
             <ol class="breadcrumb">
                 <li class="breadcrumb-item"><a href="<?= htmlspecialchars(buildNavUrl('dashboard.php'), ENT_QUOTES, 'UTF-8') ?>">Dashboard</a></li>
-                <li class="breadcrumb-item">Pages</li>
+                <?php if ($parentCrumb !== ''): ?>
+                    <li class="breadcrumb-item"><?= htmlspecialchars($parentCrumb, ENT_QUOTES, 'UTF-8') ?></li>
+                <?php endif; ?>
                 <li class="breadcrumb-item active" aria-current="page"><?= htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8') ?></li>
             </ol>
         </div>

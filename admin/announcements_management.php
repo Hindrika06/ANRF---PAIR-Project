@@ -273,7 +273,7 @@ $publicPageOptions = [
 
             <?php
             renderPagesHeader(
-                'News Ticker',
+                'Scrolling Ticker',
                 'Manage scrolling headlines and links shown in the homepage What\'s New ticker.'
             );
             renderFlashMessages($error);
