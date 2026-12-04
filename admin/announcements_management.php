@@ -339,7 +339,7 @@ $publicPageOptions = [
                     ); ?>
                 <?php else: ?>
                     <div class="table-responsive">
-                        <table class="table pages-table pages-table-mobile align-middle mb-0">
+                        <table class="table pages-table pages-table-red pages-table-mobile align-middle mb-0">
                             <thead>
                                 <tr>
                                     <th style="width: 90px;">Order</th>
@@ -382,7 +382,7 @@ $publicPageOptions = [
                                             <input type="hidden" name="toggle_id" value="<?= (int)$a['id'] ?>">
                                             <input type="hidden" name="new_state" value="<?= $a['is_active'] ? '0' : '1' ?>">
                                             <button type="submit" class="btn btn-sm p-0 border-0 bg-transparent" data-bs-toggle="tooltip" title="Click to toggle Active / Inactive" aria-label="Toggle status for <?= htmlspecialchars(mb_substr($a['title'], 0, 40)) ?>">
-                                                <span class="badge <?= $a['is_active'] ? 'badge-aa-active' : 'badge-aa-inactive' ?>">
+                                                <span class="badge <?= $a['is_active'] ? 'badge-pastel-success' : 'badge-pastel-danger' ?>">
                                                     <i class="fa-solid <?= $a['is_active'] ? 'fa-toggle-on' : 'fa-toggle-off' ?> me-1" aria-hidden="true"></i><?= $a['is_active'] ? 'Active' : 'Inactive' ?>
                                                 </span>
                                             </button>

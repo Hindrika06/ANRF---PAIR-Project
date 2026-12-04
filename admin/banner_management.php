@@ -587,7 +587,7 @@ $nowStr = date('Y-m-d H:i:s');
                     ); ?>
                 <?php else: ?>
                     <div class="table-responsive">
-                        <table class="table pages-table pages-table-mobile align-middle">
+                        <table class="table pages-table pages-table-red pages-table-mobile align-middle">
                             <thead>
                                 <tr <?= $canModify ? 'draggable="true" data-row-id="' . (int)$b['id'] . '"' : '' ?>>
                                     <th style="width: 90px;">Poster</th>
@@ -631,7 +631,7 @@ $nowStr = date('Y-m-d H:i:s');
                                 <tr <?= $canModify ? 'draggable="true" data-row-id="' . (int)$b['id'] . '"' : '' ?>>
                                     <td data-label="Poster">
                                         <a href="../<?= htmlspecialchars($b['image_path']) ?>" target="_blank" rel="noopener noreferrer">
-                                            <img src="../<?= htmlspecialchars($b['image_path']) ?>" alt="<?= htmlspecialchars($titleText) ?>" style="width: 75px; height: 50px; object-fit: contain; background: #f8fafc; border-radius: 6px; border: 1px solid #dee2e6; padding: 2px;">
+                                            <img src="../<?= htmlspecialchars($b['image_path']) ?>" alt="<?= htmlspecialchars($titleText) ?>" style="width: 75px; height: 50px; object-fit: contain; background: #f8fafc; border-radius: 6px; border: 1px solid #e2e8f0; padding: 2px;">
                                         </a>
                                     </td>
                                     <td data-label="Title">
@@ -725,9 +725,9 @@ $nowStr = date('Y-m-d H:i:s');
                 <input type="hidden" name="institute_prefix" value="<?= htmlspecialchars($_SESSION['institute_prefix'] ?? $prefix) ?>">
                 <?php endif; ?>
 
-                <div class="modal-header" style="background: #ffffff; border-bottom: 1px solid #e2e8f0;">
-                    <h5 class="modal-title" id="modalTitle" style="color: #1e293b; font-weight: 700;">Configure Event Poster / Slide</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title text-white fw-bold" id="modalTitle">Configure Event Poster / Slide</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
 
                 <div class="modal-body">

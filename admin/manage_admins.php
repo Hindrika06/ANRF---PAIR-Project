@@ -285,7 +285,7 @@ try {
                     ); ?>
                 <?php else: ?>
                     <div class="table-responsive">
-                        <table class="table pages-table pages-table-mobile align-middle">
+                        <table class="table pages-table pages-table-red pages-table-mobile align-middle">
                             <thead>
                                 <tr>
                                     <th style="width: 60px;">ID</th>
@@ -318,7 +318,7 @@ try {
                                             </span>
                                         </td>
                                         <td data-label="Status">
-                                            <span class="badge <?= $isAccActive ? 'badge-aa-active' : 'badge-aa-inactive' ?>">
+                                            <span class="badge <?= $isAccActive ? 'badge-pastel-success' : 'badge-pastel-danger' ?>">
                                                 <?= $isAccActive ? 'Active' : 'Suspended' ?>
                                             </span>
                                         </td>

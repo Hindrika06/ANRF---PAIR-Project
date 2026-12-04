@@ -488,7 +488,7 @@ include 'loader.php';
                                     </td>
                                     <td data-label="Department"><?= htmlspecialchars($row['department'] ?: '—') ?></td>
                                     <td data-label="Status">
-                                        <span class="badge <?= $isActiveRow ? 'badge-aa-active' : 'badge-aa-inactive' ?>">
+                                        <span class="badge <?= $isActiveRow ? 'badge-pastel-success' : 'badge-pastel-danger' ?>">
                                             <?= htmlspecialchars($row['status']) ?>
                                         </span>
                                     </td>

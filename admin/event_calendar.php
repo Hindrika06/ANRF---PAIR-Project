@@ -408,7 +408,7 @@ include 'loader.php';
 <style>
     .pages-stat-card.purple { background: #6d28d9; }
     .pages-stat-card.blue { background: #1d4ed8; }
-    .pages-stat-card.amber { background: #b45309; }
+    .pages-stat-card.amber { background: #a16207; }
     .pages-stat-card.green { background: #047857; }
 </style>
 
@@ -508,7 +508,7 @@ include 'loader.php';
                 <?php else: ?>
                     <!-- Events Table -->
                     <div class="table-responsive">
-                        <table class="table pages-table pages-table-mobile align-middle">
+                        <table class="table pages-table pages-table-red pages-table-mobile align-middle">
                             <thead>
                                 <tr>
                                     <th style="width: 55px;">S.No</th>
@@ -529,9 +529,9 @@ include 'loader.php';
                                     $date_label = date("d M Y", strtotime($row['event_date']));
                                     $st = strtolower((string)($row['status'] ?? 'upcoming'));
                                     $stClass = match ($st) {
-                                        'ongoing' => 'badge-aa-ongoing',
-                                        'completed' => 'badge-aa-completed',
-                                        default => 'badge-aa-upcoming',
+                                        'ongoing' => 'badge-pastel-warning',
+                                        'completed' => 'badge-pastel-mint',
+                                        default => 'badge-pastel-info',
                                     };
                                     $isPub = ((int)$row['publish_status'] === 1);
                                     $rowJson = htmlspecialchars(json_encode($row), ENT_QUOTES, 'UTF-8');
@@ -568,13 +568,13 @@ include 'loader.php';
                                             <input type="hidden" name="event_id" value="<?= (int)$row['id'] ?>">
                                             <input type="hidden" name="new_publish" value="<?= $isPub ? 0 : 1 ?>">
                                             <button type="submit" class="btn btn-sm border-0 p-0 bg-transparent" data-bs-toggle="tooltip" title="Click to toggle Published / Draft">
-                                                <span class="badge <?= $isPub ? 'badge-aa-active' : 'badge-aa-draft' ?>">
+                                                <span class="badge <?= $isPub ? 'badge-pastel-success' : 'badge-pastel-slate' ?>">
                                                     <?= $isPub ? 'Published' : 'Draft' ?> <i class="fa-solid fa-repeat ms-1" aria-hidden="true"></i>
                                                 </span>
                                             </button>
                                         </form>
                                         <?php else: ?>
-                                        <span class="badge <?= $isPub ? 'badge-aa-active' : 'badge-aa-draft' ?>">
+                                        <span class="badge <?= $isPub ? 'badge-pastel-success' : 'badge-pastel-slate' ?>">
                                             <?= $isPub ? 'Published' : 'Draft' ?>
                                         </span>
                                         <?php endif; ?>

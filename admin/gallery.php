@@ -236,7 +236,7 @@ $isFiltered = ($search !== '' || $filterCategory !== '' || $filterInstitute !== 
 <style>
     .cat-pill { display: inline-block; font-size: 10px; font-weight: 700; color: #0d47a1; background-color: #e3f2fd; padding: 3px 9px; border-radius: 20px; text-transform: uppercase; letter-spacing: 0.04em; }
     .drive-link-btn { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: #166534; background: #dcfce7; padding: 4px 10px; border-radius: 6px; text-decoration: none !important; }
-    .drive-link-btn:hover { background: #bbf7d0; color: #14532d; }
+    .drive-link-btn:hover { background: #bbf7d0; color: #166534; }
     .pages-stat-card.teal { background: #0f766e; }
 </style>
 
