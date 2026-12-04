@@ -289,8 +289,10 @@ $where_clauses = [];
 $params = [];
 
 if ($search !== '') {
-    $where_clauses[] = "(full_name LIKE :search OR designation LIKE :search OR department LIKE :search)";
-    $params[':search'] = '%' . $search . '%';
+    $where_clauses[] = "(full_name LIKE :search1 OR designation LIKE :search2 OR department LIKE :search3)";
+    $params[':search1'] = '%' . $search . '%';
+    $params[':search2'] = '%' . $search . '%';
+    $params[':search3'] = '%' . $search . '%';
 }
 
 if ($filter_uni !== '') {
