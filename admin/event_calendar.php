@@ -406,8 +406,8 @@ include 'loader.php';
 <link rel="stylesheet" href="vendor/bootstrap-select/css/bootstrap-select.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
 <style>
-    .pages-stat-card.purple { background: #6d28d9; }
-    .pages-stat-card.blue { background: #1d4ed8; }
+    .pages-stat-card.purple { background: #024283; }
+    .pages-stat-card.blue { background: #0856a4; }
     .pages-stat-card.amber { background: #a16207; }
     .pages-stat-card.green { background: #047857; }
 </style>

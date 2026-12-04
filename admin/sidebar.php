@@ -122,7 +122,7 @@ i.fas, i.far, i.fab, i.fa {
 :root {
     --select-module-blue: #0856A4;
     --select-module-blue-hover: #064482;
-    --select-module-blue-light: #eff6ff;
+    --select-module-blue-light: #e3f2fd;
     --select-module-blue-border: #bfdbfe;
 }
 
@@ -177,7 +177,7 @@ i.fas, i.far, i.fab, i.fa {
 /* Task badges in candidate lists & selected display boxes */
 .modal-task-tag,
 .badge-task-blue {
-    background-color: #eff6ff !important;
+    background-color: #e3f2fd !important;
     color: #0856A4 !important;
     border: 1px solid #bfdbfe !important;
     font-weight: 600 !important;
@@ -334,12 +334,12 @@ i.fas, i.far, i.fab, i.fa {
     transition: color 0.25s ease;
 }
 .custom-sidebar ul.metismenu > li > a:hover i {
-    color: #886cc0 !important;
+    color: #ffffff !important;
 }
 
 /* --- Parent Active State --- */
 .custom-sidebar ul.metismenu li.mm-active > a {
-    background: linear-gradient(135deg, rgba(136,108,192,0.28) 0%, rgba(170,108,192,0.18) 100%) !important;
+    background: rgba(255, 255, 255, 0.16) !important;
     color: #ffffff !important;
     border-left: none !important;
     border: none !important;
@@ -432,88 +432,27 @@ i.fas, i.far, i.fab, i.fa {
     height: 0 !important;
 }
 
-/* --- Child Item Links --- */
+/* --- Child Item Links (Uniform Original Sidebar Colours — No Pink/Purple Tints) --- */
 .nav-group-sub li {
     margin-bottom: 2px !important;
 }
 
-/* ──── KPI Sidebar Submenu Single-Color Identities ──── */
-.kpi-sub-item-publications {
-    --kpi-sub-color: #1E88C7;
-    --kpi-sub-hover-bg: rgba(30, 136, 199, 0.15);
-    --kpi-sub-active-bg: rgba(30, 136, 199, 0.22);
-}
-
-.kpi-sub-item-patents {
-    --kpi-sub-color: #00897B;
-    --kpi-sub-hover-bg: rgba(0, 137, 123, 0.15);
-    --kpi-sub-active-bg: rgba(0, 137, 123, 0.22);
-}
-
-.kpi-sub-item-conferences {
-    --kpi-sub-color: #7E57C2;
-    --kpi-sub-hover-bg: rgba(126, 87, 194, 0.15);
-    --kpi-sub-active-bg: rgba(126, 87, 194, 0.22);
-}
-
-.kpi-sub-item-webinars {
-    --kpi-sub-color: #831843;
-    --kpi-sub-hover-bg: rgba(131, 24, 67, 0.15);
-    --kpi-sub-active-bg: rgba(131, 24, 67, 0.22);
-}
-
-.kpi-sub-item-internships {
-    --kpi-sub-color: #1E88C7;
-    --kpi-sub-hover-bg: rgba(30, 136, 199, 0.15);
-    --kpi-sub-active-bg: rgba(30, 136, 199, 0.22);
-}
-
-.kpi-sub-item-reports {
-    --kpi-sub-color: #0e7490;
-    --kpi-sub-hover-bg: rgba(14, 116, 144, 0.15);
-    --kpi-sub-active-bg: rgba(14, 116, 144, 0.22);
-}
-
-.kpi-sub-item-research {
-    --kpi-sub-color: #00897B;
-    --kpi-sub-hover-bg: rgba(0, 137, 123, 0.15);
-    --kpi-sub-active-bg: rgba(0, 137, 123, 0.22);
-}
-
-.kpi-sub-item-gallery {
-    --kpi-sub-color: #F0932B;
-    --kpi-sub-hover-bg: rgba(240, 147, 43, 0.15);
-    --kpi-sub-active-bg: rgba(240, 147, 43, 0.22);
-}
-
-.kpi-sub-item-calendar {
-    --kpi-sub-color: #7E57C2;
-    --kpi-sub-hover-bg: rgba(126, 87, 194, 0.15);
-    --kpi-sub-active-bg: rgba(126, 87, 194, 0.22);
-}
-
-.kpi-sub-item-collabs {
-    --kpi-sub-color: #1E88C7;
-    --kpi-sub-hover-bg: rgba(30, 136, 199, 0.15);
-    --kpi-sub-active-bg: rgba(30, 136, 199, 0.22);
-}
-
-.kpi-sub-item-banners {
-    --kpi-sub-color: #7E57C2;
-    --kpi-sub-hover-bg: rgba(126, 87, 194, 0.15);
-    --kpi-sub-active-bg: rgba(126, 87, 194, 0.22);
-}
-
-.kpi-sub-item-tickers {
-    --kpi-sub-color: #00897B;
-    --kpi-sub-hover-bg: rgba(0, 137, 123, 0.15);
-    --kpi-sub-active-bg: rgba(0, 137, 123, 0.22);
-}
-
+.kpi-sub-item-publications,
+.kpi-sub-item-patents,
+.kpi-sub-item-conferences,
+.kpi-sub-item-webinars,
+.kpi-sub-item-internships,
+.kpi-sub-item-reports,
+.kpi-sub-item-research,
+.kpi-sub-item-gallery,
+.kpi-sub-item-calendar,
+.kpi-sub-item-collabs,
+.kpi-sub-item-banners,
+.kpi-sub-item-tickers,
 .kpi-sub-item-team {
-    --kpi-sub-color: #F0932B;
-    --kpi-sub-hover-bg: rgba(240, 147, 43, 0.15);
-    --kpi-sub-active-bg: rgba(240, 147, 43, 0.22);
+    --kpi-sub-color: #cbd5e1;
+    --kpi-sub-hover-bg: rgba(255, 255, 255, 0.09);
+    --kpi-sub-active-bg: rgba(255, 255, 255, 0.16);
 }
 
 /* Submenu item link base styling */
@@ -521,7 +460,7 @@ i.fas, i.far, i.fab, i.fa {
     display: flex !important;
     align-items: center !important;
     padding: 9px 14px !important;
-    color: var(--kpi-sub-color) !important;
+    color: #cbd5e1 !important;
     font-weight: 600 !important;
     font-size: 13px !important;
     border-radius: 8px !important;
@@ -537,16 +476,17 @@ i.fas, i.far, i.fab, i.fa {
     font-size: 0.95rem !important;
     margin-right: 9px !important;
     width: 20px !important;
+    text-align: center !important;
     flex-shrink: 0 !important;
-    color: var(--kpi-sub-color) !important;
+    color: #cbd5e1 !important;
     opacity: 1 !important;
-    transition: transform 0.22s ease !important;
+    transition: transform 0.22s ease, color 0.22s ease !important;
 }
 
-/* Submenu hover state with 10-15% tint background (NO side line border) */
+/* Submenu hover state */
 .nav-group-sub li.kpi-sub-link a:hover {
-    background: var(--kpi-sub-hover-bg) !important;
-    color: var(--kpi-sub-color) !important;
+    background: rgba(255, 255, 255, 0.09) !important;
+    color: #ffffff !important;
     border-left: none !important;
     border: none !important;
     transform: translateX(3px) !important;
@@ -554,14 +494,14 @@ i.fas, i.far, i.fab, i.fa {
 
 .nav-group-sub li.kpi-sub-link a:hover i {
     transform: scale(1.1) !important;
-    color: var(--kpi-sub-color) !important;
+    color: #ffffff !important;
 }
 
-/* Submenu active state with 15-20% tint background (NO side line border) */
+/* Submenu active state */
 .nav-group-sub li.kpi-sub-link.mm-active > a,
 .nav-group-sub li.kpi-sub-link.mm-active > a:hover {
-    background: var(--kpi-sub-active-bg) !important;
-    color: var(--kpi-sub-color) !important;
+    background: rgba(255, 255, 255, 0.16) !important;
+    color: #ffffff !important;
     border-left: none !important;
     border: none !important;
     font-weight: 700 !important;
@@ -569,19 +509,19 @@ i.fas, i.far, i.fab, i.fa {
 }
 
 .nav-group-sub li.kpi-sub-link.mm-active > a i {
-    color: var(--kpi-sub-color) !important;
+    color: #ffffff !important;
     opacity: 1 !important;
 }
 
-/* Standard fallbacks for non-KPI child links */
+/* Standard fallbacks for non-KPI child links — match uniform styling */
 .nav-group-sub li:not(.kpi-sub-link) a {
     display: flex !important;
     align-items: center !important;
-    padding: 8px 12px 8px 16px !important;
-    color: #94a3b8 !important;
-    font-weight: 400 !important;
-    font-size: 12.5px !important;
-    border-radius: 6px !important;
+    padding: 9px 14px !important;
+    color: #cbd5e1 !important;
+    font-weight: 600 !important;
+    font-size: 13px !important;
+    border-radius: 8px !important;
     text-decoration: none !important;
     transition: all 0.22s ease !important;
     background: transparent !important;
@@ -589,24 +529,30 @@ i.fas, i.far, i.fab, i.fa {
     border: none !important;
 }
 .nav-group-sub li:not(.kpi-sub-link) a i {
-    font-size: 0.82rem !important;
+    font-size: 0.95rem !important;
     margin-right: 9px !important;
-    width: 18px !important;
+    width: 20px !important;
+    text-align: center !important;
     flex-shrink: 0 !important;
-    opacity: 0.75;
+    color: #cbd5e1 !important;
+    opacity: 1 !important;
 }
 .nav-group-sub li:not(.kpi-sub-link) a:hover {
-    background: rgba(255,255,255,0.07) !important;
-    color: #e2e8f0 !important;
+    background: rgba(255,255,255,0.09) !important;
+    color: #ffffff !important;
     border-left: none !important;
     border: none !important;
 }
 .nav-group-sub li:not(.kpi-sub-link).mm-active > a {
-    background: rgba(136,108,192,0.18) !important;
+    background: rgba(255,255,255,0.16) !important;
     color: #ffffff !important;
     border-left: none !important;
     border: none !important;
-    font-weight: 600 !important;
+    font-weight: 700 !important;
+}
+.custom-sidebar ul.metismenu a:focus-visible {
+    outline: 2px solid #ffffff !important;
+    outline-offset: 2px !important;
 }
 
 /* --- Logout Button --- */

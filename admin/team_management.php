@@ -363,7 +363,7 @@ include 'loader.php';
 
 <link rel="stylesheet" href="vendor/bootstrap-select/css/bootstrap-select.min.css">
 <style>
-    .pages-stat-card.purple { background: #6d28d9; }
+    .pages-stat-card.purple { background: #024283; }
     .pages-stat-card.green { background: #047857; }
     .pages-stat-card.slate { background: #475569; }
 </style>

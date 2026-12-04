@@ -46,6 +46,22 @@ $__activeInstContext = getActiveInstituteContext();
            Edit:  #ffca28 (Yellow)
            Delete:#bc2121 (Red)
         ═══════════════════════════════════════════════════════ */
+        /* Override DLabnav template primary hue with website sapphire (#024283) */
+        :root {
+            --primary: #024283;
+            --bs-primary: #024283;
+            --bs-link-color: #024283;
+        }
+        body .bg-primary { background-color: #024283 !important; }
+        body .btn-primary { background-color: #024283 !important; border-color: #024283 !important; color: #ffffff !important; }
+        body .btn-primary:hover,
+        body .btn-primary:focus { background-color: #064380 !important; border-color: #064380 !important; color: #ffffff !important; }
+        body .text-primary { color: #024283 !important; }
+        body .border-primary { border-color: #024283 !important; }
+        body .btn-outline-primary { color: #024283 !important; border-color: #024283 !important; }
+        body .btn-outline-primary:hover,
+        body .btn-outline-primary:focus { background-color: #024283 !important; border-color: #024283 !important; color: #ffffff !important; }
+
         body .btn-info,
         body .btn-info.btn-xs,
         body .btn-info.btn-sm,
@@ -375,17 +391,17 @@ $__activeInstContext = getActiveInstituteContext();
         if ($currentPage === 'publications.php') {
             echo '.kpi-widget-card { background: #0e7490 !important; }';
         } elseif ($currentPage === 'progress_reports.php') {
-            echo '.kpi-widget-card { background: #5b21b6 !important; }';
+            echo '.kpi-widget-card { background: #0e7490 !important; }';
         } elseif ($currentPage === 'patents.php') {
             echo '.kpi-widget-card { background: #d97706 !important; }';
         } elseif ($currentPage === 'conferences.php') {
             echo '.kpi-widget-card { background: #0369a1 !important; }';
         } elseif ($currentPage === 'webinars.php') {
-            echo '.kpi-widget-card { background: #be185d !important; }';
+            echo '.kpi-widget-card { background: #bc2121 !important; }';
         } elseif ($currentPage === 'internships.php') {
-            echo '.kpi-widget-card { background: #3730a3 !important; }';
+            echo '.kpi-widget-card { background: #0856a4 !important; }';
         } elseif ($currentPage === 'event_calendar.php' || $currentPage === 'team_management.php') {
-            echo '.kpi-widget-card { background: #886cc0 !important; }';
+            echo '.kpi-widget-card { background: #024283 !important; }';
         } else {
             echo '.kpi-widget-card { background: #bc2121 !important; }';
         }
@@ -453,7 +469,7 @@ $__activeInstContext = getActiveInstituteContext();
         }
 
         .custom-sidebar ul.metismenu li a {
-            color: #b4c6fc !important;
+            color: #cbd5e1 !important;
             transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1) !important;
         }
 
@@ -563,7 +579,7 @@ $__activeInstContext = getActiveInstituteContext();
             background-color: #f8fafc !important;
         }
         body.theme-super-admin .table-theme-sapphire tbody tr:hover {
-            background-color: #eff6ff !important;
+            background-color: #f8fafc !important;
         }
 
         /* ── 4. Titles, Badges & Links ── */
@@ -665,29 +681,29 @@ $__activeInstContext = getActiveInstituteContext();
             echo 'body.theme-super-admin .kpi-widget-card { background: #0e7490 !important; box-shadow: 0 6px 20px rgba(14, 116, 144, 0.25) !important; }';
             echo 'body.theme-super-admin .kpi-widget-card:hover { box-shadow: 0 10px 28px rgba(14, 116, 144, 0.35) !important; }';
         } elseif ($currentPage === 'patents.php') {
-            // Solid VIOLET/PURPLE color identity
-            echo 'body.theme-super-admin .kpi-widget-card { background: #6d28d9 !important; box-shadow: 0 6px 20px rgba(109, 40, 217, 0.25) !important; }';
-            echo 'body.theme-super-admin .kpi-widget-card:hover { box-shadow: 0 10px 28px rgba(109, 40, 217, 0.35) !important; }';
+            // Solid AMBER color identity
+            echo 'body.theme-super-admin .kpi-widget-card { background: #d97706 !important; box-shadow: 0 6px 20px rgba(2, 66, 131, 0.25) !important; }';
+            echo 'body.theme-super-admin .kpi-widget-card:hover { box-shadow: 0 10px 28px rgba(2, 66, 131, 0.35) !important; }';
         } elseif ($currentPage === 'conferences.php') {
             // Solid GREEN color identity
             echo 'body.theme-super-admin .kpi-widget-card { background: #15803d !important; box-shadow: 0 6px 20px rgba(21, 128, 61, 0.25) !important; }';
             echo 'body.theme-super-admin .kpi-widget-card:hover { box-shadow: 0 10px 28px rgba(21, 128, 61, 0.35) !important; }';
         } elseif ($currentPage === 'webinars.php') {
-            // Solid Dark Mulberry color identity
-            echo 'body.theme-super-admin .kpi-widget-card { background: #831843 !important; box-shadow: 0 6px 20px rgba(131, 24, 67, 0.25) !important; }';
-            echo 'body.theme-super-admin .kpi-widget-card:hover { box-shadow: 0 10px 28px rgba(131, 24, 67, 0.35) !important; }';
+            // Solid RED color identity
+            echo 'body.theme-super-admin .kpi-widget-card { background: #bc2121 !important; box-shadow: 0 6px 20px rgba(188, 33, 33, 0.25) !important; }';
+            echo 'body.theme-super-admin .kpi-widget-card:hover { box-shadow: 0 10px 28px rgba(188, 33, 33, 0.35) !important; }';
         } elseif ($currentPage === 'internships.php') {
-            // Solid INDIGO color identity
-            echo 'body.theme-super-admin .kpi-widget-card { background: #3730a3 !important; box-shadow: 0 6px 20px rgba(55, 48, 163, 0.25) !important; }';
-            echo 'body.theme-super-admin .kpi-widget-card:hover { box-shadow: 0 10px 28px rgba(55, 48, 163, 0.35) !important; }';
+            // Solid SAPPHIRE color identity
+            echo 'body.theme-super-admin .kpi-widget-card { background: #0856a4 !important; box-shadow: 0 6px 20px rgba(2, 66, 131, 0.25) !important; }';
+            echo 'body.theme-super-admin .kpi-widget-card:hover { box-shadow: 0 10px 28px rgba(2, 66, 131, 0.35) !important; }';
         } elseif ($currentPage === 'gallery.php') {
             // Solid TEAL color identity
             echo 'body.theme-super-admin .kpi-widget-card { background: #0f766e !important; box-shadow: 0 6px 20px rgba(15, 118, 110, 0.25) !important; }';
             echo 'body.theme-super-admin .kpi-widget-card:hover { box-shadow: 0 10px 28px rgba(15, 118, 110, 0.35) !important; }';
         } elseif ($currentPage === 'event_calendar.php' || $currentPage === 'team_management.php') {
-            // Solid PURPLE color identity
-            echo 'body.theme-super-admin .kpi-widget-card { background: #886cc0 !important; box-shadow: 0 6px 20px rgba(136, 108, 192, 0.25) !important; }';
-            echo 'body.theme-super-admin .kpi-widget-card:hover { box-shadow: 0 10px 28px rgba(136, 108, 192, 0.35) !important; }';
+            // Solid SAPPHIRE BLUE color identity
+            echo 'body.theme-super-admin .kpi-widget-card { background: #024283 !important; box-shadow: 0 6px 20px rgba(2, 66, 131, 0.25) !important; }';
+            echo 'body.theme-super-admin .kpi-widget-card:hover { box-shadow: 0 10px 28px rgba(2, 66, 131, 0.35) !important; }';
         } else {
             // Default to sapphire
             echo 'body.theme-super-admin .kpi-widget-card { background: #024283 !important; box-shadow: 0 6px 20px rgba(2, 66, 131, 0.25) !important; }';
@@ -940,7 +956,7 @@ $__activeInstContext = getActiveInstituteContext();
             margin-top: 4px;
             font-size: 0.7rem;
             font-weight: 700;
-            background: #eff6ff;
+            background: #e3f2fd;
             color: #024283;
             padding: 2px 8px;
             border-radius: 12px;
