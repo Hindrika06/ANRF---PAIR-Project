@@ -417,17 +417,57 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] 
 }
 
 // Filters & Server-side Pagination
+$nowStr = date('Y-m-d H:i:s');
 $search = trim($_GET['search'] ?? '');
 $filterStatus = trim($_GET['status'] ?? '');
-$isFiltered = ($search !== '' || $filterStatus !== '');
+$filterState = trim($_GET['state'] ?? '');
+if (!in_array($filterState, ['', 'live', 'scheduled', 'expired', 'inactive'], true)) {
+    $filterState = '';
+}
+$isFiltered = ($search !== '' || $filterStatus !== '' || $filterState !== '');
 $pg = getPaginationState(10);
 
-$where = [];
-$binds = [];
+$whereBase = [];
+$bindsBase = [];
 if (!($isSuper && $prefix === 'all')) {
-    $where[] = "LOWER(TRIM(COALESCE(institute_prefix, ''))) IN (:prefix, 'all', '')";
-    $binds[':prefix'] = strtolower(trim($prefix));
+    $whereBase[] = "LOWER(TRIM(COALESCE(institute_prefix, ''))) IN (:prefix, 'all', '')";
+    $bindsBase[':prefix'] = strtolower(trim($prefix));
 }
+$whereBaseSql = $whereBase ? ('WHERE ' . implode(' AND ', $whereBase)) : '';
+
+$stateCounts = ['all' => 0, 'live' => 0, 'scheduled' => 0, 'expired' => 0, 'inactive' => 0];
+try {
+    $cntStatesSql = "
+        SELECT
+            COUNT(*) AS cnt_all,
+            COALESCE(SUM(CASE WHEN status = 'Active'
+                 AND (start_datetime IS NULL OR start_datetime = '0000-00-00 00:00:00' OR start_datetime <= :cn1)
+                 AND (end_datetime IS NULL OR end_datetime = '0000-00-00 00:00:00' OR end_datetime >= :cn2) THEN 1 ELSE 0 END), 0) AS cnt_live,
+            COALESCE(SUM(CASE WHEN status = 'Active'
+                 AND start_datetime IS NOT NULL AND start_datetime != '0000-00-00 00:00:00' AND start_datetime > :cn3
+                 AND (end_datetime IS NULL OR end_datetime = '0000-00-00 00:00:00' OR end_datetime >= :cn4) THEN 1 ELSE 0 END), 0) AS cnt_scheduled,
+            COALESCE(SUM(CASE WHEN status != 'Inactive'
+                 AND end_datetime IS NOT NULL AND end_datetime != '0000-00-00 00:00:00' AND end_datetime < :cn5 THEN 1 ELSE 0 END), 0) AS cnt_expired,
+            COALESCE(SUM(CASE WHEN status = 'Inactive' THEN 1 ELSE 0 END), 0) AS cnt_inactive
+        FROM `homepage_banners`
+        $whereBaseSql
+    ";
+    $csStmt = $pdo->prepare($cntStatesSql);
+    $csBinds = array_merge($bindsBase, [':cn1' => $nowStr, ':cn2' => $nowStr, ':cn3' => $nowStr, ':cn4' => $nowStr, ':cn5' => $nowStr]);
+    $csStmt->execute($csBinds);
+    if ($csRow = $csStmt->fetch(PDO::FETCH_ASSOC)) {
+        $stateCounts['all']       = (int)$csRow['cnt_all'];
+        $stateCounts['live']      = (int)$csRow['cnt_live'];
+        $stateCounts['scheduled'] = (int)$csRow['cnt_scheduled'];
+        $stateCounts['expired']   = (int)$csRow['cnt_expired'];
+        $stateCounts['inactive']  = (int)$csRow['cnt_inactive'];
+    }
+} catch (PDOException $e) {
+    error_log('banner_state_counts: ' . $e->getMessage());
+}
+
+$where = $whereBase;
+$binds = $bindsBase;
 if ($search !== '') {
     $where[] = "(title LIKE :search1 OR short_description LIKE :search2 OR caption LIKE :search3)";
     $binds[':search1'] = '%' . $search . '%';
@@ -437,6 +477,20 @@ if ($search !== '') {
 if (in_array($filterStatus, ['Active', 'Inactive'], true)) {
     $where[] = "status = :status";
     $binds[':status'] = $filterStatus;
+}
+if ($filterState === 'live') {
+    $where[] = "(status = 'Active' AND (start_datetime IS NULL OR start_datetime = '0000-00-00 00:00:00' OR start_datetime <= :fn1) AND (end_datetime IS NULL OR end_datetime = '0000-00-00 00:00:00' OR end_datetime >= :fn2))";
+    $binds[':fn1'] = $nowStr;
+    $binds[':fn2'] = $nowStr;
+} elseif ($filterState === 'scheduled') {
+    $where[] = "(status = 'Active' AND start_datetime IS NOT NULL AND start_datetime != '0000-00-00 00:00:00' AND start_datetime > :fn1 AND (end_datetime IS NULL OR end_datetime = '0000-00-00 00:00:00' OR end_datetime >= :fn2))";
+    $binds[':fn1'] = $nowStr;
+    $binds[':fn2'] = $nowStr;
+} elseif ($filterState === 'expired') {
+    $where[] = "(status != 'Inactive' AND end_datetime IS NOT NULL AND end_datetime != '0000-00-00 00:00:00' AND end_datetime < :fn1)";
+    $binds[':fn1'] = $nowStr;
+} elseif ($filterState === 'inactive') {
+    $where[] = "status = 'Inactive'";
 }
 $whereSql = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
 
@@ -452,9 +506,34 @@ try {
     $page = min($pg['page'], $total_pages);
     $offset = ($page - 1) * $pg['per_page'];
 
-    $stmt = $pdo->prepare("SELECT * FROM `homepage_banners` $whereSql ORDER BY display_order ASC, start_datetime DESC, id DESC LIMIT :limit OFFSET :offset");
+    $orderSql = "
+        ORDER BY
+            CASE
+                WHEN status = 'Active'
+                     AND (start_datetime IS NULL OR start_datetime = '0000-00-00 00:00:00' OR start_datetime <= :on1)
+                     AND (end_datetime IS NULL OR end_datetime = '0000-00-00 00:00:00' OR end_datetime >= :on2) THEN 1
+                WHEN status = 'Active'
+                     AND start_datetime IS NOT NULL AND start_datetime != '0000-00-00 00:00:00' AND start_datetime > :on3
+                     AND (end_datetime IS NULL OR end_datetime = '0000-00-00 00:00:00' OR end_datetime >= :on4) THEN 2
+                WHEN status != 'Inactive'
+                     AND end_datetime IS NOT NULL AND end_datetime != '0000-00-00 00:00:00' AND end_datetime < :on5 THEN 3
+                ELSE 4
+            END ASC,
+            CASE
+                WHEN status != 'Inactive'
+                     AND end_datetime IS NOT NULL AND end_datetime != '0000-00-00 00:00:00' AND end_datetime < :on6 THEN end_datetime
+                ELSE NULL
+            END DESC,
+            display_order ASC,
+            start_datetime DESC,
+            id DESC
+    ";
+    $stmt = $pdo->prepare("SELECT * FROM `homepage_banners` $whereSql $orderSql LIMIT :limit OFFSET :offset");
     $stmt->bindValue(':limit', $pg['per_page'], PDO::PARAM_INT);
     $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+    foreach ([':on1', ':on2', ':on3', ':on4', ':on5', ':on6'] as $ok) {
+        $stmt->bindValue($ok, $nowStr);
+    }
     foreach ($binds as $k => $v) {
         $stmt->bindValue($k, $v);
     }
@@ -463,8 +542,6 @@ try {
 } catch (PDOException $e) {
     $error = $error !== '' ? $error : logAndFriendlyDbError($e, 'banner_fetch', 'Could not load homepage banners.');
 }
-
-$nowStr = date('Y-m-d H:i:s');
 ?>
 <?php include 'nav_header.php'; ?>
 <?php include 'header.php'; ?>
@@ -569,12 +646,47 @@ $nowStr = date('Y-m-d H:i:s');
                             'value' => $filterStatus,
                             'options' => ['' => 'All Statuses', 'Active' => 'Active', 'Inactive' => 'Inactive'],
                         ],
+                        [
+                            'name' => 'state',
+                            'label' => 'State',
+                            'value' => $filterState,
+                            'options' => [
+                                ''          => 'All States',
+                                'live'      => 'Live now',
+                                'scheduled' => 'Scheduled',
+                                'expired'   => 'Expired (History)',
+                                'inactive'  => 'Inactive',
+                            ],
+                        ],
                     ],
                     'per_page' => $pg['per_page'],
                     'add_button_html' => $addBannerBtn,
                     'clear_url' => buildNavUrl('banner_management.php'),
                 ]);
                 ?>
+                <div class="px-3 py-2 border-bottom bg-white d-flex flex-wrap align-items-center gap-2" aria-label="Banner state counts">
+                    <?php
+                    $chipItems = [
+                        ''          => ['label' => 'All', 'count' => $stateCounts['all'], 'badge' => 'badge-pastel-info'],
+                        'live'      => ['label' => 'Live now', 'count' => $stateCounts['live'], 'badge' => 'badge-pastel-success'],
+                        'scheduled' => ['label' => 'Scheduled', 'count' => $stateCounts['scheduled'], 'badge' => 'badge-pastel-warning'],
+                        'expired'   => ['label' => 'Expired (History)', 'count' => $stateCounts['expired'], 'badge' => 'badge-pastel-slate'],
+                        'inactive'  => ['label' => 'Inactive', 'count' => $stateCounts['inactive'], 'badge' => 'badge-pastel-danger'],
+                    ];
+                    foreach ($chipItems as $sKey => $cMeta):
+                        $chipHref = buildNavUrl('banner_management.php?' . http_build_query(array_filter([
+                            'search' => $search !== '' ? $search : null,
+                            'status' => $filterStatus !== '' ? $filterStatus : null,
+                            'state'  => $sKey !== '' ? $sKey : null,
+                            'per_page' => $pg['per_page'],
+                        ], function ($v) { return $v !== null; })));
+                        $isChipActive = ($filterState === $sKey);
+                    ?>
+                        <a href="<?= htmlspecialchars($chipHref) ?>" class="badge text-decoration-none px-2 py-1 <?= $cMeta['badge'] ?> <?= $isChipActive ? 'border border-dark' : '' ?>">
+                            <?= htmlspecialchars($cMeta['label']) ?> (<?= (int)$cMeta['count'] ?>)
+                        </a>
+                    <?php endforeach; ?>
+                </div>
 
                 <?php if (empty($banners)): ?>
                     <?php renderEmptyState(
@@ -589,7 +701,7 @@ $nowStr = date('Y-m-d H:i:s');
                     <div class="table-responsive">
                         <table class="table pages-table pages-table-red pages-table-mobile align-middle">
                             <thead>
-                                <tr <?= $canModify ? 'draggable="true" data-row-id="' . (int)$b['id'] . '"' : '' ?>>
+                                <tr>
                                     <th style="width: 90px;">Poster</th>
                                     <th>Title &amp; Details</th>
                                     <th style="width: 110px;">Institute</th>
@@ -685,6 +797,11 @@ $nowStr = date('Y-m-d H:i:s');
                                                 <i class="fa-solid fa-eye" aria-hidden="true"></i>
                                             </button>
                                             <?php if ($canModify): ?>
+                                                <?php if ($stateLabel === 'Expired'): ?>
+                                                <button type="button" class="btn btn-action-icon btn-action-secondary" onclick='reuseBanner(<?= $bJson ?>)' data-bs-toggle="tooltip" title="Reuse banner (clear dates & set Active)" aria-label="Reuse <?= htmlspecialchars($titleText) ?>">
+                                                    <i class="fa-solid fa-rotate-right" aria-hidden="true"></i>
+                                                </button>
+                                                <?php endif; ?>
                                                 <button type="button" class="btn btn-action-icon btn-action-edit" onclick='openEditModal(<?= $bJson ?>)' data-bs-toggle="tooltip" title="Edit banner" aria-label="Edit <?= htmlspecialchars($titleText) ?>">
                                                     <i class="fa-solid fa-pencil" aria-hidden="true"></i>
                                                 </button>
@@ -705,7 +822,7 @@ $nowStr = date('Y-m-d H:i:s');
                             </tbody>
                         </table>
                     </div>
-                    <?php renderPaginationBar($page, $total_pages, $total_records, $pg['per_page'], ['search' => $search, 'status' => $filterStatus], 'banners'); ?>
+                    <?php renderPaginationBar($page, $total_pages, $total_records, $pg['per_page'], ['search' => $search, 'status' => $filterStatus, 'state' => $filterState], 'banners'); ?>
                 <?php endif; ?>
             </div>
 
@@ -929,11 +1046,6 @@ $nowStr = date('Y-m-d H:i:s');
         var dimBadge = document.getElementById('previewDimensionsBadge');
         if (dimBadge) dimBadge.textContent = 'Dimensions: 1600x600px landscape recommended';
 
-        var adv = document.getElementById('bannerAdvancedSection');
-        if (adv) {
-            adv.open = Boolean(slide.short_description || slide.start_datetime || slide.end_datetime || (slide.status && slide.status !== 'Active'));
-        }
-
         updateLivePreview();
     }
 
@@ -946,6 +1058,21 @@ $nowStr = date('Y-m-d H:i:s');
         } else if (typeof jQuery !== 'undefined') {
             $('#slideModal').modal('show');
         }
+    }
+
+    function reuseBanner(slide) {
+        openEditModal(slide);
+        var startEl = document.getElementById('start_datetime');
+        var endEl = document.getElementById('end_datetime');
+        var statusEl = document.getElementById('status');
+        var modalTitle = document.getElementById('modalTitle');
+        var adv = document.getElementById('bannerAdvancedSection');
+        if (startEl) startEl.value = '';
+        if (endEl) endEl.value = '';
+        if (statusEl) statusEl.value = 'Active';
+        if (modalTitle) modalTitle.innerText = 'Reuse Expired Banner (ID: #' + slide.id + ')';
+        if (adv) adv.open = true;
+        updateLivePreview();
     }
 
     function openEditModal(slide) {
@@ -1017,6 +1144,21 @@ $nowStr = date('Y-m-d H:i:s');
         } else if (typeof jQuery !== 'undefined') {
             $('#slideModal').modal('show');
         }
+    }
+
+    function reuseBanner(slide) {
+        openEditModal(slide);
+        var startEl = document.getElementById('start_datetime');
+        var endEl = document.getElementById('end_datetime');
+        var statusEl = document.getElementById('status');
+        var modalTitle = document.getElementById('modalTitle');
+        var adv = document.getElementById('bannerAdvancedSection');
+        if (startEl) startEl.value = '';
+        if (endEl) endEl.value = '';
+        if (statusEl) statusEl.value = 'Active';
+        if (modalTitle) modalTitle.innerText = 'Reuse Expired Banner (ID: #' + slide.id + ')';
+        if (adv) adv.open = true;
+        updateLivePreview();
     }
 
     var BANNER_CSRF = <?= json_encode(ensureCsrfToken()) ?>;

@@ -35,4 +35,10 @@ Execute the PHP migration runners from the repository root in this order:
    ```
    Idempotently imports the 3 legacy gallery folders (`album_date = NULL`, `institute_prefix = 'all'`). Skips existing albums and photos on re-runs.
 
+5. **Legacy Banner Import — Import historical homepage poster(s) into `homepage_banners`:**
+   ```bash
+   php migrations/20261205_import_legacy_banners.php
+   ```
+   Idempotently imports `uploads/slider/poster_saral_ai_workshop.jpeg` (`"Saral AI Workshop"`, `status = 'Active'`, no dates, `institute_prefix = 'all'`).
+
 *(Running Phase 2 before Phase 3 is also safe: any table not yet present is cleanly skipped by Phase 2 and then created with all columns by Phase 3.)*
