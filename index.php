@@ -60,7 +60,7 @@ try {
                 'is_poster' => true
             ];
         }
-        $sliderImages = array_merge($defaultSlide, $activeSlides);
+        $sliderImages = !empty($activeSlides) ? $activeSlides : $defaultSlide;
     }
 } catch (Throwable $e) {
     $sliderImages = $defaultSlide;

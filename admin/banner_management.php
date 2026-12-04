@@ -104,7 +104,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
 
         if (!empty($row['image_path'])) {
             $relBanner = ltrim(str_replace('\\', '/', (string)$row['image_path']), '/');
-            if (strpos($relBanner, 'uploads/slider/') === 0 && file_exists('../' . $relBanner)) {
+            if (strpos($relBanner, 'uploads/') === 0 && file_exists('../' . $relBanner)) {
                 $refStmt = $pdo->prepare("SELECT COUNT(*) FROM `homepage_banners` WHERE image_path = :p");
                 $refStmt->execute([':p' => $row['image_path']]);
                 if ((int)$refStmt->fetchColumn() === 0) {
@@ -377,10 +377,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] 
             }
 
             // Safe image cleanup: Only delete old image AFTER database update has fully succeeded,
-            // only within uploads/slider/, and only if no other banner row still references it
+            // only within uploads/ (never static assets such as assets/img/1.jpg), and only if unreferenced
             if (!empty($oldImageToDelete)) {
                 $relOldBanner = ltrim(str_replace('\\', '/', (string)$oldImageToDelete), '/');
-                if (strpos($relOldBanner, 'uploads/slider/') === 0 && file_exists('../' . $relOldBanner)) {
+                if (strpos($relOldBanner, 'uploads/') === 0 && file_exists('../' . $relOldBanner)) {
                     $refStmt = $pdo->prepare("SELECT COUNT(*) FROM `homepage_banners` WHERE image_path = :p");
                     $refStmt->execute([':p' => $oldImageToDelete]);
                     if ((int)$refStmt->fetchColumn() === 0) {
@@ -992,11 +992,12 @@ body,
                                             $stateBadgeClass = 'upcoming-badge';
                                         } else {
                                             $stateLabel = 'Active';
-                                            $stateDisplay = 'Active';
+                                            $stateDisplay = 'Live';
                                             $stateBadgeClass = 'live-badge';
                                         }
                                     }
 
+                                    $isDefaultBanner = (ltrim(str_replace('\\', '/', (string)($b['image_path'] ?? '')), '/') === 'assets/img/1.jpg');
                                     $canModify = canEditInstitute($b['institute_prefix'] ?? 'all');
                                     $bJson = htmlspecialchars(json_encode($b), ENT_QUOTES, 'UTF-8');
                                 ?>
@@ -1007,7 +1008,12 @@ body,
                                         </a>
                                     </td>
                                     <td data-label="Title">
-                                        <strong class="text-dark d-block"><?= htmlspecialchars($titleText) ?></strong>
+                                        <div class="d-flex flex-wrap align-items-center gap-2">
+                                            <strong class="text-dark"><?= htmlspecialchars($titleText) ?></strong>
+                                            <?php if ($isDefaultBanner): ?>
+                                                <span class="badge" style="background-color: #ffffff; color: #024283; border: 1px solid #024283; font-size: 0.72rem;">Default</span>
+                                            <?php endif; ?>
+                                        </div>
                                         <?php if (!empty($b['short_description'])): ?>
                                             <small class="text-muted d-block text-truncate" style="max-width: 280px;"><?= htmlspecialchars($b['short_description']) ?></small>
                                         <?php endif; ?>
@@ -1068,6 +1074,9 @@ body,
                                                 <button type="button" class="btn btn-action-icon btn-action-delete js-pages-delete"
                                                         data-id="<?= (int)$b['id'] ?>"
                                                         data-item-name="<?= htmlspecialchars($titleText) ?>"
+                                                        <?php if ($isDefaultBanner): ?>
+                                                        data-delete-message="This is the default homepage photo. If no other banner is live, the site shows it anyway."
+                                                        <?php endif; ?>
                                                         data-form-action="<?= htmlspecialchars(buildNavUrl('banner_management.php')) ?>"
                                                         data-bs-toggle="tooltip" title="Delete banner" aria-label="Delete <?= htmlspecialchars($titleText) ?>">
                                                     <i class="fa-solid fa-trash" aria-hidden="true"></i>
