@@ -76,7 +76,14 @@ try {
         <div class="slider-track" id="slider-track">
             <?php foreach ($sliderImages as $idx => $slide): ?>
                 <div class="slide <?= $idx === 0 ? 'active' : '' ?>">
-                    <img src="<?= htmlspecialchars($slide['src']) ?>"
+                    <img class="slide-bg"
+                         src="<?= htmlspecialchars($slide['src']) ?>"
+                         alt=""
+                         aria-hidden="true"
+                         loading="eager"
+                         decoding="async">
+                    <img class="slide-fg"
+                         src="<?= htmlspecialchars($slide['src']) ?>"
                          data-at2x="<?= htmlspecialchars($slide['src']) ?>"
                          alt="<?= htmlspecialchars($slide['alt']) ?>"
                          loading="eager"<?= $idx === 0 ? ' fetchpriority="high"' : '' ?>
