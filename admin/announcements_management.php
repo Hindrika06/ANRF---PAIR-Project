@@ -293,25 +293,29 @@ $publicPageOptions = [
             ?>
 
             <style>
-                .ticker-preview-bar { background: #011c38; color: #fff; border-radius: 10px; padding: 10px 16px; display: flex; align-items: center; gap: 14px; overflow: hidden; margin-bottom: 16px; }
-                .ticker-preview-label { background: #dc2626; color: #fff; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; padding: 4px 10px; border-radius: 6px; white-space: nowrap; }
-                .ticker-preview-viewport { flex: 1; overflow: hidden; white-space: nowrap; position: relative; }
-                .ticker-preview-track { display: inline-block; padding-left: 100%; animation: tickerScrollDemo 26s linear infinite; font-size: 0.88rem; }
+                .ticker-preview-bar { display: flex; align-items: center; background: #0b4c8c; color: #ffffff; height: 38px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); border-radius: 0; padding: 0; overflow: hidden; margin-bottom: 16px; width: 100%; max-width: 100%; }
+                .ticker-preview-label { background: #bc2121; color: #ffffff; width: 190px; height: 38px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; white-space: nowrap; flex-shrink: 0; border-radius: 0; }
+                .ticker-preview-tag { font-size: 11px; font-weight: 600; margin-left: 6px; }
+                .ticker-preview-viewport { flex: 1; min-width: 0; background: #0b4c8c; height: 38px; display: flex; align-items: center; padding: 0 15px; overflow: hidden; white-space: nowrap; position: relative; }
+                .ticker-preview-track { display: inline-block; padding-left: 100%; animation: tickerScrollDemo 26s linear infinite; color: #ffffff; font-size: 14px; font-weight: 600; line-height: 38px; }
                 .ticker-preview-bar:hover .ticker-preview-track { animation-play-state: paused; }
                 @keyframes tickerScrollDemo { 0% { transform: translateX(0); } 100% { transform: translateX(-100%); } }
+                @media (max-width: 768px) {
+                    .ticker-preview-label { width: auto; padding: 0 14px; font-size: 13px; }
+                    .ticker-preview-tag { display: none; }
+                    .ticker-preview-viewport { padding: 0 10px; }
+                    .ticker-preview-track { font-size: 12px; }
+                }
             </style>
 
             <!-- Live Scrolling Ticker Preview -->
             <div class="ticker-preview-bar" aria-label="Live homepage ticker preview">
-                <span class="ticker-preview-label"><i class="fa-solid fa-tower-broadcast me-1" aria-hidden="true"></i> Live Preview</span>
+                <div class="ticker-preview-label">What's New <span class="ticker-preview-tag">(Preview)</span></div>
                 <div class="ticker-preview-viewport">
                     <div class="ticker-preview-track" id="liveTickerTrack">
                         <?php if (!empty($liveTickerItems)): ?>
                             <?php foreach ($liveTickerItems as $idx => $lt): ?>
-                                <span class="me-4">
-                                    <?= $idx > 0 ? '<span class="text-warning me-3">&bull;</span>' : '' ?>
-                                    <?= htmlspecialchars($lt['title']) ?>
-                                </span>
+                                <?= $idx > 0 ? '&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;' : '' ?><span><?= htmlspecialchars($lt['title']) ?></span>
                             <?php endforeach; ?>
                         <?php else: ?>
                             <span class="text-white">No active headlines right now. Activate or add a headline below to preview it here.</span>
