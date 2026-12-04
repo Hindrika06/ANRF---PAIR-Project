@@ -21,6 +21,13 @@ if (!isValidPrefix($prefix)) {
 require_once 'config/db.php';
 ensureCsrfToken();
 
+$hasCoverCol = false;
+try {
+    $hasCoverCol = (bool)$pdo->query("SHOW COLUMNS FROM `gallery_albums` LIKE 'cover_photo_id'")->fetch();
+} catch (Throwable $e) {
+    $hasCoverCol = false;
+}
+
 $defaultInstitute = ($prefix !== 'all' && in_array($prefix, $adminAllowedPrefixes, true)) ? $prefix : 'uoh';
 $error = '';
 $reopenAlbumModal = false;
@@ -137,7 +144,8 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['a
         if (!$del_photo_id || $del_photo_id <= 0) {
             $error = 'Invalid photo selected for deletion.';
         } else {
-            $stmtCheck = $pdo->prepare("SELECT p.album_id, p.photo_path, a.institute_prefix, a.cover_photo_id FROM `gallery_photos` p JOIN `gallery_albums` a ON p.album_id = a.id WHERE p.id = ?");
+            $coverSel = $hasCoverCol ? ', a.cover_photo_id' : ', NULL AS cover_photo_id';
+            $stmtCheck = $pdo->prepare("SELECT p.album_id, p.photo_path, a.institute_prefix{$coverSel} FROM `gallery_photos` p JOIN `gallery_albums` a ON p.album_id = a.id WHERE p.id = ?");
             $stmtCheck->execute([$del_photo_id]);
             $photoRow = $stmtCheck->fetch(PDO::FETCH_ASSOC);
 
@@ -146,7 +154,7 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['a
             } elseif (!canEditInstitute($photoRow['institute_prefix'])) {
                 $error = 'Security Error: You are not authorized to delete photos from this album.';
             } else {
-                if ((int)$photoRow['cover_photo_id'] === $del_photo_id) {
+                if ($hasCoverCol && (int)$photoRow['cover_photo_id'] === $del_photo_id) {
                     $pdo->prepare("UPDATE `gallery_albums` SET cover_photo_id = NULL WHERE id = ?")->execute([$photoRow['album_id']]);
                 }
                 $pdo->prepare("DELETE FROM `gallery_photos` WHERE id = ?")->execute([$del_photo_id]);
@@ -174,7 +182,8 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['a
             $error = 'Please select at least one photo to delete.';
         } else {
             $placeholders = implode(',', array_fill(0, count($photoIds), '?'));
-            $stmtFetch = $pdo->prepare("SELECT p.id, p.photo_path, a.institute_prefix, a.cover_photo_id FROM `gallery_photos` p JOIN `gallery_albums` a ON p.album_id = a.id WHERE p.album_id = ? AND p.id IN ($placeholders)");
+            $coverSel = $hasCoverCol ? ', a.cover_photo_id' : ', NULL AS cover_photo_id';
+            $stmtFetch = $pdo->prepare("SELECT p.id, p.photo_path, a.institute_prefix{$coverSel} FROM `gallery_photos` p JOIN `gallery_albums` a ON p.album_id = a.id WHERE p.album_id = ? AND p.id IN ($placeholders)");
             $stmtFetch->execute(array_merge([$album_id], $photoIds));
             $rows = $stmtFetch->fetchAll(PDO::FETCH_ASSOC);
 
@@ -186,12 +195,12 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['a
                 $coverCleared = false;
                 $deletedIds = [];
                 foreach ($rows as $r) {
-                    if ((int)$r['cover_photo_id'] === (int)$r['id']) {
+                    if ($hasCoverCol && (int)$r['cover_photo_id'] === (int)$r['id']) {
                         $coverCleared = true;
                     }
                     $deletedIds[] = (int)$r['id'];
                 }
-                if ($coverCleared) {
+                if ($hasCoverCol && $coverCleared) {
                     $pdo->prepare("UPDATE `gallery_albums` SET cover_photo_id = NULL WHERE id = ?")->execute([$album_id]);
                 }
                 $delPlaceholders = implode(',', array_fill(0, count($deletedIds), '?'));
@@ -213,21 +222,25 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['a
 // 2c. HANDLE SET AS COVER PHOTO (POST ONLY)
 if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'set_cover') {
     try {
-        $coverPhotoId = filter_var($_POST['photo_id'] ?? null, FILTER_VALIDATE_INT);
-        if (!$album_id || !$coverPhotoId) {
-            $error = 'Invalid photo selected for cover.';
+        if (!$hasCoverCol) {
+            $error = 'Album cover selection requires the cover_photo_id column migration.';
         } else {
-            $stmtCheck = $pdo->prepare("SELECT p.id, a.institute_prefix FROM `gallery_photos` p JOIN `gallery_albums` a ON p.album_id = a.id WHERE p.id = ? AND p.album_id = ?");
-            $stmtCheck->execute([$coverPhotoId, $album_id]);
-            $row = $stmtCheck->fetch(PDO::FETCH_ASSOC);
-            if (!$row) {
-                $error = 'Photo does not belong to this album.';
-            } elseif (!canEditInstitute($row['institute_prefix'])) {
-                $error = 'Not authorized to update this album.';
+            $coverPhotoId = filter_var($_POST['photo_id'] ?? null, FILTER_VALIDATE_INT);
+            if (!$album_id || !$coverPhotoId) {
+                $error = 'Invalid photo selected for cover.';
             } else {
-                $pdo->prepare("UPDATE `gallery_albums` SET cover_photo_id = ? WHERE id = ?")->execute([$coverPhotoId, $album_id]);
-                setFlash('success', 'Album cover photo updated.');
-                adminRedirect(['album_id' => $album_id]);
+                $stmtCheck = $pdo->prepare("SELECT p.id, a.institute_prefix FROM `gallery_photos` p JOIN `gallery_albums` a ON p.album_id = a.id WHERE p.id = ? AND p.album_id = ?");
+                $stmtCheck->execute([$coverPhotoId, $album_id]);
+                $row = $stmtCheck->fetch(PDO::FETCH_ASSOC);
+                if (!$row) {
+                    $error = 'Photo does not belong to this album.';
+                } elseif (!canEditInstitute($row['institute_prefix'])) {
+                    $error = 'Not authorized to update this album.';
+                } else {
+                    $pdo->prepare("UPDATE `gallery_albums` SET cover_photo_id = ? WHERE id = ?")->execute([$coverPhotoId, $album_id]);
+                    setFlash('success', 'Album cover photo updated.');
+                    adminRedirect(['album_id' => $album_id]);
+                }
             }
         }
     } catch (PDOException $e) {
@@ -329,7 +342,7 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['f
             $skippedReasons = [];
             if (!empty($_FILES['photos']['name'][0])) {
                 [$uploadedCount, $skippedReasons] = processAlbumPhotoUploads($pdo, $newAlbumId, $_FILES['photos'], '');
-                if ($uploadedCount > 0) {
+                if ($hasCoverCol && $uploadedCount > 0) {
                     // Automatically set the first uploaded photo as initial cover
                     $firstPhotoId = (int)$pdo->query("SELECT id FROM `gallery_photos` WHERE album_id = " . $newAlbumId . " ORDER BY id ASC LIMIT 1")->fetchColumn();
                     if ($firstPhotoId > 0) {
@@ -376,7 +389,8 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['f
         if (!$album_id) {
             throw new RuntimeException('No active album selected.');
         }
-        $stmtCheck = $pdo->prepare("SELECT institute_prefix, cover_photo_id FROM `gallery_albums` WHERE id = ?");
+        $coverSelSingle = $hasCoverCol ? ', cover_photo_id' : ', NULL AS cover_photo_id';
+        $stmtCheck = $pdo->prepare("SELECT institute_prefix{$coverSelSingle} FROM `gallery_albums` WHERE id = ?");
         $stmtCheck->execute([$album_id]);
         $albRow = $stmtCheck->fetch(PDO::FETCH_ASSOC);
 
@@ -396,7 +410,7 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['f
             throw new RuntimeException("No valid photos were uploaded. Skipped: {$detail}");
         }
 
-        if (empty($albRow['cover_photo_id'])) {
+        if ($hasCoverCol && empty($albRow['cover_photo_id'])) {
             $firstPhotoId = (int)$pdo->query("SELECT id FROM `gallery_photos` WHERE album_id = " . (int)$album_id . " ORDER BY id ASC LIMIT 1")->fetchColumn();
             if ($firstPhotoId > 0) {
                 $pdo->prepare("UPDATE `gallery_albums` SET cover_photo_id = ? WHERE id = ?")->execute([$firstPhotoId, $album_id]);
@@ -477,14 +491,18 @@ try {
     $page = min($pg['page'], $total_pages);
     $offset = ($page - 1) * $pg['per_page'];
 
+    $coverSelectExpr = $hasCoverCol
+        ? "COALESCE(
+                   (SELECT cp.photo_path FROM `gallery_photos` cp WHERE cp.id = a.cover_photo_id LIMIT 1),
+                   (SELECT fp.photo_path FROM `gallery_photos` fp WHERE fp.album_id = a.id ORDER BY fp.id DESC LIMIT 1)
+               )"
+        : "(SELECT fp.photo_path FROM `gallery_photos` fp WHERE fp.album_id = a.id ORDER BY fp.id DESC LIMIT 1)";
+
     $stmt = $pdo->prepare("
         SELECT a.*,
                (SELECT COUNT(*) FROM `gallery_photos` p WHERE p.album_id = a.id) AS photo_count,
                (SELECT COUNT(*) FROM `gallery_photos` lp WHERE lp.album_id = a.id AND lp.photo_path LIKE 'gallery/%') AS legacy_photo_count,
-               COALESCE(
-                   (SELECT cp.photo_path FROM `gallery_photos` cp WHERE cp.id = a.cover_photo_id LIMIT 1),
-                   (SELECT fp.photo_path FROM `gallery_photos` fp WHERE fp.album_id = a.id ORDER BY fp.id DESC LIMIT 1)
-               ) AS cover_photo_path
+               {$coverSelectExpr} AS cover_photo_path
         FROM `gallery_albums` a
         $whereSql
         ORDER BY (a.album_date IS NULL OR a.album_date = '0000-00-00') ASC, a.album_date DESC, a.id DESC

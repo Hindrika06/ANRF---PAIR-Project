@@ -1,7 +1,7 @@
 <?php
 $rememberMe = isset($_POST['remember']);
 $cookieLifetime = $rememberMe ? (30 * 24 * 60 * 60) : 0;
-$isSecure = isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on';
+$isSecure = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on') || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https');
 
 if (session_status() === PHP_SESSION_NONE) {
     if (PHP_VERSION_ID >= 70300) {
@@ -42,36 +42,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         // SEC-03: Authenticate strictly via password_verify(). Plaintext fallback removed.
         if ($row && !empty($row['role']) && password_verify($password, $row['password'])) {
+            require_once __DIR__ . '/admin/includes/spoke_login_state.php';
+            $accountLogin = spokeLoginState($row['id']);
+            if (!(int)$accountLogin['active']) {
+                $_SESSION['login_error'] = 'Your login has been deactivated. Please contact the Super Admin.';
+                header('Location: login.php');
+                exit();
+            }
             if (isset($row['is_active']) && (int)$row['is_active'] === 0) {
                 $error = "Your account has been suspended. Please contact the Hub Administrator.";
             } else {
                 $role = $row['role'];
 
-            // Generate cryptographically secure post-authentication tab-isolated session ID (prevents session fixation)
-            $tabToken = bin2hex(random_bytes(32));
-            if (session_status() === PHP_SESSION_ACTIVE) {
-                session_write_close();
-            }
-            session_id($tabToken);
-            session_start();
+                // Generate cryptographically secure post-authentication tab-isolated session ID (prevents session fixation)
+                $tabToken = bin2hex(random_bytes(32));
+                if (session_status() === PHP_SESSION_ACTIVE) {
+                    session_write_close();
+                }
+                session_id($tabToken);
+                session_start();
 
-            $_SESSION['tab_token']        = $tabToken;
-            $_SESSION['user_id']          = $row['id'];
-            $_SESSION['username']         = $row['username'];
-            $_SESSION['institute_prefix'] = $row['institute_prefix'];
-            $_SESSION['role']             = $role;
-            $_SESSION['active_prefix']    = $row['institute_prefix'];
-            $_SESSION['LAST_ACTIVITY']    = time();
+                $_SESSION['tab_token']        = $tabToken;
+                $_SESSION['user_id']          = $row['id'];
+                $_SESSION['login_version']    = (int)$accountLogin['version'];
+                $_SESSION['username']         = $row['username'];
+                $_SESSION['institute_prefix'] = $row['institute_prefix'];
+                $_SESSION['role']             = $role;
+                $_SESSION['active_prefix']    = $row['institute_prefix'];
+                $_SESSION['LAST_ACTIVITY']    = time();
 
-            try {
-                $updLogin = $pdo->prepare("UPDATE users SET last_login = NOW() WHERE id = ?");
-                $updLogin->execute([$row['id']]);
-            } catch (Throwable $e) {
-                // Ignore if last_login column is not yet migrated
-            }
+                try {
+                    $updLogin = $pdo->prepare("UPDATE users SET last_login = NOW() WHERE id = ?");
+                    $updLogin->execute([$row['id']]);
+                } catch (Throwable $e) {
+                    // Ignore if last_login column is not yet migrated
+                }
 
-            header("Location: admin/dashboard.php?tab_token=" . urlencode($tabToken));
-            exit();
+                header("Location: admin/dashboard.php?tab_token=" . urlencode($tabToken));
+                exit();
             }
         } else {
             // SEC-04 / Security Hardening: Generic error message to prevent user enumeration

@@ -830,6 +830,14 @@ $__activeInstContext = getActiveInstituteContext();
             max-width: 90vw;
         }
 
+        #notificationDropdownMenu { width: 380px; max-width: 90vw; padding: 0; overflow: hidden; border-radius: 12px; }
+        .inbox-heading { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #0f172a; }
+        .inbox-clear { background: #ffffff; color: #991b1b; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 10px; font-size: 13px; }
+        .inbox-list { max-height: min(54vh, 420px); overflow-y: auto; }
+        #notificationDropdownMenu .inbox-row { display: grid; gap: 4px; padding: 12px 16px; border-bottom: 1px solid #f1f5f9; color: #1e293b; white-space: normal; text-decoration: none; }
+        .inbox-row span, .inbox-empty { color: #475569; line-height: 1.45; font-size: 13px; }
+        .inbox-empty { margin: 0; padding: 24px 16px; text-align: center; }
+
         .notification-item:hover {
             background-color: #f1f5f9 !important;
         }
@@ -1467,4 +1475,4 @@ $__activeInstContext = getActiveInstituteContext();
             </div>
             <?php unset($_SESSION['approval_message']); ?>
         <?php endif; ?>
-        <script src="assets/js/notifications.js"></script>
+        <script src="assets/js/notifications.js?v=2"></script>

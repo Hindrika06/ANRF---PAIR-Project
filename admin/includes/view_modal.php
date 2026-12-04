@@ -8,14 +8,14 @@
     }
 
     #kpiViewModal .modal-header {
-        background: #1e293b;
-        color: #ffffff;
+        background: #ffffff;
+        color: #1e293b;
         padding: 16px 24px;
-        border-bottom: 1px solid #334155;
+        border-bottom: 1px solid #e2e8f0;
     }
 
     #kpiViewModal .modal-header .btn-close {
-        filter: invert(1) grayscale(100%) brightness(200%);
+        filter: none;
     }
 
     .kpi-view-header-title {
@@ -25,12 +25,16 @@
         display: flex;
         align-items: center;
         gap: 8px;
-        color: #ffffff;
+        color: #1e293b;
+    }
+
+    .kpi-view-header-title i {
+        color: #bc2121;
     }
 
     .kpi-view-header-sub {
         font-size: 12px;
-        color: #94a3b8;
+        color: #64748b;
         margin-top: 2px;
         font-weight: 400;
     }
@@ -248,7 +252,24 @@ function openKpiRecordViewModal(options) {
     }
 
     if (options.extraStatus) {
-        badgesHtml += `<span class="badge bg-primary text-white kpi-view-badge-status">${escapeHtml(options.extraStatus)}</span>`;
+        const extraStr = String(options.extraStatus);
+        const extraLower = extraStr.toLowerCase();
+        let extraClass = 'text-white';
+        let extraStyle = 'background-color: #024283;';
+        if (extraLower === 'active' || extraLower === 'live' || extraLower === 'published') {
+            extraClass = 'bg-success text-white';
+            extraStyle = '';
+        } else if (extraLower === 'scheduled' || extraLower === 'upcoming' || extraLower === 'pending') {
+            extraClass = 'bg-warning text-dark';
+            extraStyle = '';
+        } else if (extraLower === 'expired') {
+            extraClass = 'text-white';
+            extraStyle = 'background-color: #64748b;';
+        } else if (extraLower === 'inactive' || extraLower === 'rejected') {
+            extraClass = 'bg-danger text-white';
+            extraStyle = '';
+        }
+        badgesHtml += `<span class="badge ${extraClass} kpi-view-badge-status" style="${extraStyle}">${escapeHtml(extraStr)}</span>`;
     }
 
     badgesElem.innerHTML = badgesHtml;
@@ -312,7 +333,7 @@ function openKpiRecordViewModal(options) {
         } else if (field.type === 'longtext') {
             valueHtml = `<div class="kpi-view-value-longtext">${escapeHtml(field.value)}</div>`;
         } else if (field.type === 'badge') {
-            valueHtml = `<div class="kpi-view-value"><span class="badge bg-primary">${escapeHtml(field.value)}</span></div>`;
+            valueHtml = `<div class="kpi-view-value"><span class="badge text-white" style="background-color: #024283;">${escapeHtml(field.value)}</span></div>`;
         } else {
             valueHtml = `<div class="kpi-view-value">${escapeHtml(field.value)}</div>`;
         }

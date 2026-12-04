@@ -25,15 +25,14 @@ try {
 } catch (Exception $e) {
     // count defaults to 0
 }
-$kpiActive = in_array($currentPage, [
+$kpiActive = $__isSuper && in_array($currentPage, [
     'publications.php',
     'patents.php',
     'conferences.php',
     'webinars.php',
     'internships.php',
-    'progress_reports.php',
-    'sheets.php'
-]);
+    'progress_reports.php'
+], true);
 $pagesActive = isSuperAdmin() && in_array($currentPage, [
     'collaborations_management.php',
     'research_infrastructure.php',
@@ -686,6 +685,14 @@ i.fas, i.far, i.fab, i.fa {
 .custom-sidebar li.mm-active > a.nav-group-toggle .nav-arrow {
     transform: rotate(180deg);
 }
+
+/* Stable active navigation: disable shine animations */
+.custom-sidebar ul.metismenu li > a,
+.custom-sidebar ul.metismenu li > a::before,
+.custom-sidebar ul.metismenu li > a::after,
+.portal-badge::after {
+    animation: none !important;
+}
 </style>
 
 <!--**********************************
@@ -720,58 +727,65 @@ i.fas, i.far, i.fab, i.fa {
             </li>
             <?php endif; ?>
 
-            <!-- KPI Dropdown Group -->
+            <!-- KPIs Dropdown Group (Hub) / Flat Links (Spoke) -->
+            <?php if ($__isSuper): ?>
             <li class="nav-group <?= $kpiActive ? 'mm-active' : '' ?>" id="nav-kpi-group">
-                <a href="javascript:void(0)" class="nav-group-toggle has-arrow">
+                <a href="javascript:void(0)" class="nav-group-toggle has-arrow" aria-expanded="<?= $kpiActive ? 'true' : 'false' ?>">
                     <i class="fas fa-chart-bar"></i>
-                    <span class="nav-text">KPI</span>
+                    <span class="nav-text">KPIs</span>
                     <i class="fas fa-chevron-down nav-arrow" id="kpi-arrow" style="margin-left:auto; font-size:0.7rem;"></i>
                 </a>
-                <ul class="nav-group-sub mm-collapse <?= $kpiActive ? 'mm-show' : '' ?>" id="kpi-sub" style="list-style:none; padding: 4px 0 4px 20px;">
-                    <li class="kpi-sub-link kpi-sub-item-publications <?= ($currentPage === 'publications.php') ? 'mm-active' : '' ?>">
+                <ul class="nav-group-sub mm-collapse <?= $kpiActive ? 'mm-show' : '' ?>" id="kpi-sub">
+            <?php endif; ?>
+                    <li class="<?= $__isSuper ? 'kpi-sub-link kpi-sub-item-publications ' : '' ?><?= ($currentPage === 'publications.php') ? 'mm-active' : '' ?>">
                         <a href="<?= $navUrl('publications.php') ?>">
                             <i class="fas fa-book-open"></i>
                             <span class="nav-text">Publications</span>
                         </a>
                     </li>
-                    <li class="kpi-sub-link kpi-sub-item-patents <?= ($currentPage === 'patents.php') ? 'mm-active' : '' ?>">
+                    <li class="<?= $__isSuper ? 'kpi-sub-link kpi-sub-item-patents ' : '' ?><?= ($currentPage === 'patents.php') ? 'mm-active' : '' ?>">
                         <a href="<?= $navUrl('patents.php') ?>">
                             <i class="fas fa-certificate"></i>
                             <span class="nav-text">Patents</span>
                         </a>
                     </li>
-                    <li class="kpi-sub-link kpi-sub-item-conferences <?= ($currentPage === 'conferences.php') ? 'mm-active' : '' ?>">
+                    <li class="<?= $__isSuper ? 'kpi-sub-link kpi-sub-item-conferences ' : '' ?><?= ($currentPage === 'conferences.php') ? 'mm-active' : '' ?>">
                         <a href="<?= $navUrl('conferences.php') ?>">
                             <i class="fas fa-users"></i>
                             <span class="nav-text">Conferences</span>
                         </a>
                     </li>
-                    <li class="kpi-sub-link kpi-sub-item-webinars <?= ($currentPage === 'webinars.php') ? 'mm-active' : '' ?>">
+                    <li class="<?= $__isSuper ? 'kpi-sub-link kpi-sub-item-webinars ' : '' ?><?= ($currentPage === 'webinars.php') ? 'mm-active' : '' ?>">
                         <a href="<?= $navUrl('webinars.php') ?>">
                             <i class="fas fa-video"></i>
                             <span class="nav-text">Webinars</span>
                         </a>
                     </li>
-                    <li class="kpi-sub-link kpi-sub-item-internships <?= ($currentPage === 'internships.php') ? 'mm-active' : '' ?>">
+                    <li class="<?= $__isSuper ? 'kpi-sub-link kpi-sub-item-internships ' : '' ?><?= ($currentPage === 'internships.php') ? 'mm-active' : '' ?>">
                         <a href="<?= $navUrl('internships.php') ?>">
                             <i class="fas fa-user-graduate"></i>
                             <span class="nav-text">Internships</span>
                         </a>
                     </li>
-                    <li class="kpi-sub-link kpi-sub-item-reports <?= ($currentPage === 'progress_reports.php') ? 'mm-active' : '' ?>">
+                    <li class="<?= $__isSuper ? 'kpi-sub-link kpi-sub-item-reports ' : '' ?><?= ($currentPage === 'progress_reports.php') ? 'mm-active' : '' ?>">
                         <a href="<?= $navUrl('progress_reports.php') ?>">
                             <i class="fas fa-chart-line"></i>
                             <span class="nav-text">Progress Reports</span>
                         </a>
                     </li>
-                    <li class="kpi-sub-link kpi-sub-item-patents <?= ($currentPage === 'sheets.php') ? 'mm-active' : '' ?>">
-                        <a href="<?= $navUrl('sheets.php') ?>">
-                            <i class="fas fa-file-excel"></i>
-                            <span class="nav-text">Sheets</span>
-                        </a>
-                    </li>
+            <?php if ($__isSuper): ?>
                 </ul>
             </li>
+            <?php endif; ?>
+
+            <?php if (!isSuperAdmin() && (!function_exists('isUohKpiSpoke') || !isUohKpiSpoke())): ?>
+            <li class="<?= ($currentPage === 'sheets.php') ? 'mm-active' : '' ?>">
+                <a href="<?= $navUrl('sheets.php') ?>">
+                    <i class="fas fa-file-excel"></i>
+                    <span class="nav-text">Sheets</span>
+                </a>
+            </li>
+            <?php endif; ?>
 
             <?php /* ── Pages & Manage Spoke Admins: Super Admin ONLY — rendered server-side, not CSS-hidden ── */ ?>
             <?php if (isSuperAdmin()): ?>

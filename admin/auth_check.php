@@ -2,7 +2,7 @@
 // Multi-Tab Server-Side Session Isolation Logic
 $requestedTabToken = $_REQUEST['tab_token'] ?? $_SERVER['HTTP_X_TAB_TOKEN'] ?? null;
 
-$isSecure = isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on';
+$isSecure = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on') || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https');
 if (session_status() === PHP_SESSION_NONE) {
     if (PHP_VERSION_ID >= 70300) {
         session_set_cookie_params([
@@ -65,6 +65,43 @@ try {
         session_destroy();
         header("Location: ../login.php");
         exit();
+    }
+}
+
+// Recheck on every protected request, including existing tab sessions.
+require_once __DIR__ . '/config/db.php';
+require_once __DIR__ . '/includes/spoke_login_state.php';
+$loginState = spokeLoginState($_SESSION['user_id']);
+if (!$loginState || !(int)$loginState['active'] || (int)($_SESSION['login_version'] ?? 0) !== (int)$loginState['version']) {
+    session_unset();
+    session_destroy();
+    header('Location: ../login.php');
+    exit();
+}
+
+require_once __DIR__ . '/role_access.php';
+require_once __DIR__ . '/includes/kpi_permissions.php';
+enforceSpokeKpiPermissions();
+if (!function_exists('isUohKpiSpoke')) {
+    function isUohKpiSpoke() {
+        return !isSuperAdmin() && ($_SESSION['institute_prefix'] ?? '') === 'uoh';
+    }
+}
+if (isUohKpiSpoke()) {
+    $allowedPages = ['dashboard.php', 'publications.php', 'patents.php', 'conferences.php',
+        'webinars.php', 'internships.php', 'progress_reports.php', 'export_progress_report_pdf.php',
+        'get_notifications.php', 'logout.php'];
+    $allowed = in_array(basename($_SERVER['SCRIPT_FILENAME']), $allowedPages, true);
+    foreach ([$_GET, $_POST] as $params) {
+        foreach (['prefix', 'record_prefix', 'target_prefix', 'institute_prefix'] as $field) {
+            if (isset($params[$field]) && $params[$field] !== '' && $params[$field] !== 'uoh') {
+                $allowed = false;
+            }
+        }
+    }
+    if (!$allowed) {
+        http_response_code(403);
+        exit('This account can access only University of Hyderabad KPIs.');
     }
 }
 

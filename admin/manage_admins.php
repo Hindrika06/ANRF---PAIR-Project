@@ -6,13 +6,24 @@ require_once 'includes/csrf.php';
 require_once 'includes/flash.php';
 require_once 'includes/list_toolbar.php';
 require_once 'includes/empty_state.php';
+require_once __DIR__ . '/includes/spoke_login_state.php';
+require_once __DIR__ . '/includes/kpi_permissions.php';
 
 if (!isSuperAdmin()) {
-    header("Location: dashboard.php");
+    header("Location: " . buildNavUrl('dashboard.php'));
     exit();
 }
 
 ensureCsrfToken();
+
+$hasIsActiveCol = false;
+$hasLastLoginCol = false;
+try {
+    $hasIsActiveCol = (bool)$pdo->query("SHOW COLUMNS FROM `users` LIKE 'is_active'")->fetch();
+    $hasLastLoginCol = (bool)$pdo->query("SHOW COLUMNS FROM `users` LIKE 'last_login'")->fetch();
+} catch (Throwable $e) {
+    // fallback cleanly
+}
 
 $currentUserId = (int)($_SESSION['user_id'] ?? 0);
 $isHubAdminRole = function ($role): bool {
@@ -26,6 +37,30 @@ $formValues = [
     'username' => '',
     'institute_prefix' => 'cuk',
 ];
+
+// 0. HANDLE SAVE KPI PERMISSIONS (live production feature)
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'save_permissions') {
+    try {
+        requireCsrfPost();
+        $target = (int)($_POST['id'] ?? 0);
+        $q = $pdo->prepare('SELECT username, role FROM users WHERE id = ?');
+        $q->execute([$target]);
+        $tRow = $q->fetch(PDO::FETCH_ASSOC);
+        if (!$tRow || $isHubAdminRole($tRow['role'])) {
+            $message = 'Only spoke account permissions can be changed.';
+        } else {
+            spokeKpiPermissions($target, [
+                'add' => isset($_POST['allow_add']),
+                'edit' => isset($_POST['allow_edit']),
+                'delete' => isset($_POST['allow_delete']),
+            ]);
+            setFlash('success', "KPI permissions updated for \"{$tRow['username']}\".");
+            adminRedirect();
+        }
+    } catch (Throwable $e) {
+        $message = $e->getMessage();
+    }
+}
 
 // 1. HANDLE DELETE ACTION (POST ONLY with CSRF validation)
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'delete') {
@@ -79,9 +114,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
             } elseif ($isHubAdminRole($uRow['role'])) {
                 $message = 'Error: Hub Admin accounts are protected and cannot be suspended.';
             } else {
-                $stmt = $pdo->prepare('UPDATE users SET is_active = ? WHERE id = ?');
-                $stmt->execute([$newState, $targetId]);
-                $verb = ($newState === 0) ? 'suspended' : 'activated';
+                spokeLoginStates(['id' => $targetId, 'active' => $newState, 'by' => $currentUserId]);
+                if ($hasIsActiveCol) {
+                    $stmt = $pdo->prepare('UPDATE users SET is_active = ? WHERE id = ?');
+                    $stmt->execute([$newState, $targetId]);
+                }
+                $verb = ($newState === 0) ? 'deactivated (existing sessions blocked)' : 'activated';
                 setFlash('success', "Spoke Admin \"{$uRow['username']}\" {$verb}.");
                 adminRedirect();
             }
@@ -94,7 +132,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
 }
 
 // 2. HANDLE FORM SUBMISSIONS (ADD OR UPDATE)
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] ?? '', ['delete', 'toggle_active'], true)) {
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] ?? '', ['delete', 'toggle_active', 'save_permissions'], true)) {
     $formValues = [
         'edit_id' => trim($_POST['edit_id'] ?? ''),
         'username' => trim($_POST['username'] ?? ''),
@@ -162,7 +200,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] 
                         $reopenModal = true;
                     } else {
                         $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
-                        $stmt = $pdo->prepare('INSERT INTO users (username, password, institute_prefix, role, is_active, created_at) VALUES (?, ?, ?, ?, 1, NOW())');
+                        if ($hasIsActiveCol) {
+                            $stmt = $pdo->prepare('INSERT INTO users (username, password, institute_prefix, role, is_active, created_at) VALUES (?, ?, ?, ?, 1, NOW())');
+                        } else {
+                            $stmt = $pdo->prepare('INSERT INTO users (username, password, institute_prefix, role, created_at) VALUES (?, ?, ?, ?, NOW())');
+                        }
                         $stmt->execute([$username, $hashedPassword, $institute_prefix, 'admin']);
                         setFlash('success', "Spoke Admin \"{$username}\" created for " . getInstituteLabel($institute_prefix) . ".");
                         adminRedirect();
@@ -196,8 +238,8 @@ if ($filterInst !== '') {
     $where[] = "institute_prefix = :inst";
     $binds[':inst'] = $filterInst;
 }
-if ($filterStatus === '1' || $filterStatus === '0') {
-    $where[] = "is_active = :active";
+if ($hasIsActiveCol && ($filterStatus === '1' || $filterStatus === '0')) {
+    $where[] = "COALESCE(is_active, 1) = :active";
     $binds[':active'] = (int)$filterStatus;
 }
 $whereSql = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
@@ -206,6 +248,7 @@ $admins = [];
 $total_records = 0;
 $total_pages = 1;
 $page = $pg['page'];
+$loginStates = spokeLoginStates();
 try {
     $cntStmt = $pdo->prepare("SELECT COUNT(*) FROM users $whereSql");
     $cntStmt->execute($binds);
@@ -214,7 +257,10 @@ try {
     $page = min($pg['page'], $total_pages);
     $offset = ($page - 1) * $pg['per_page'];
 
-    $stmt = $pdo->prepare("SELECT id, username, institute_prefix, role, is_active, created_at, last_login FROM users $whereSql ORDER BY id ASC LIMIT :limit OFFSET :offset");
+    $selectCols = 'id, username, institute_prefix, role, created_at'
+        . ($hasIsActiveCol ? ', is_active' : '')
+        . ($hasLastLoginCol ? ', last_login' : '');
+    $stmt = $pdo->prepare("SELECT $selectCols FROM users $whereSql ORDER BY id ASC LIMIT :limit OFFSET :offset");
     $stmt->bindValue(':limit', $pg['per_page'], PDO::PARAM_INT);
     $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
     foreach ($binds as $k => $v) {
@@ -222,6 +268,12 @@ try {
     }
     $stmt->execute();
     $admins = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($admins as &$accRow) {
+        $stateActive = $loginStates[(string)$accRow['id']]['active'] ?? 1;
+        $dbActive = !isset($accRow['is_active']) || (int)$accRow['is_active'] === 1;
+        $accRow['is_active'] = ($stateActive && $dbActive) ? 1 : 0;
+    }
+    unset($accRow);
 } catch (PDOException $e) {
     $message = $message !== '' ? $message : logAndFriendlyDbError($e, 'manage_admins_fetch', 'Could not load admin accounts.');
 }
@@ -295,6 +347,7 @@ try {
                                     <th>Assigned Institute</th>
                                     <th>Role</th>
                                     <th>Status</th>
+                                    <th>KPI Permissions</th>
                                     <th>Last Login</th>
                                     <th>Created At</th>
                                     <th style="min-width: 220px; text-align: right;">Actions</th>
@@ -307,6 +360,7 @@ try {
                                     $isSelf = ($adminId === $currentUserId);
                                     $isAccActive = !isset($admin['is_active']) || (int)$admin['is_active'] === 1;
                                     $adminJson = htmlspecialchars(json_encode($admin), ENT_QUOTES, 'UTF-8');
+                                    $perms = !$isProtectedHub ? spokeKpiPermissions($adminId) : ['add' => true, 'edit' => true, 'delete' => true];
                                 ?>
                                     <tr>
                                         <td data-label="ID" class="fw-bold"><?= $adminId ?></td>
@@ -323,6 +377,24 @@ try {
                                             <span class="badge <?= $isAccActive ? 'badge-pastel-success' : 'badge-pastel-danger' ?>">
                                                 <?= $isAccActive ? 'Active' : 'Suspended' ?>
                                             </span>
+                                        </td>
+                                        <td data-label="KPI Permissions">
+                                            <?php if ($isProtectedHub): ?>
+                                                <span class="text-muted small">Full Hub Access</span>
+                                            <?php else: ?>
+                                                <form method="post" action="<?= htmlspecialchars(buildNavUrl('manage_admins.php')) ?>" class="d-flex flex-wrap align-items-center gap-2 m-0">
+                                                    <?= getCsrfInputField() ?>
+                                                    <input type="hidden" name="action" value="save_permissions">
+                                                    <input type="hidden" name="id" value="<?= $adminId ?>">
+                                                    <?php foreach (['add' => 'Add', 'edit' => 'Edit', 'delete' => 'Delete'] as $kPerm => $lblPerm): ?>
+                                                        <label class="form-check-label small d-inline-flex align-items-center gap-1 mb-0" style="cursor: pointer;">
+                                                            <input type="checkbox" class="form-check-input mt-0" name="allow_<?= $kPerm ?>" onchange="this.form.requestSubmit()" <?= !empty($perms[$kPerm]) ? 'checked' : '' ?>>
+                                                            <span><?= $lblPerm ?></span>
+                                                        </label>
+                                                    <?php endforeach; ?>
+                                                    <button type="submit" class="btn btn-xs btn-outline-primary py-0 px-2" title="Save permissions">Save</button>
+                                                </form>
+                                            <?php endif; ?>
                                         </td>
                                         <td data-label="Last Login"><small class="text-muted"><?= !empty($admin['last_login']) ? htmlspecialchars(date('d M Y, h:i A', strtotime($admin['last_login']))) : 'Never' ?></small></td>
                                         <td data-label="Created"><small class="text-muted"><?= htmlspecialchars($admin['created_at']) ?></small></td>

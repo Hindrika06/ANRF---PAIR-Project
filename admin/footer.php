@@ -34,5 +34,41 @@ if ($__isPagesModule && file_exists(__DIR__ . '/includes/delete_modal.php')) {
 <?php if ($__isPagesModule && file_exists(__DIR__ . '/js/pages.js')): ?>
 <script src="js/pages.js?v=<?= filemtime(__DIR__ . '/js/pages.js') ?>"></script>
 <?php endif; ?>
+
+<style>
+body .kpi-permission-disabled,body .kpi-permission-disabled:hover,body .kpi-permission-disabled:focus {
+ background:#e2e8f0!important;background-image:none!important;color:#64748b!important;border-color:#cbd5e1!important;
+ opacity:1!important;cursor:not-allowed!important;box-shadow:none!important;transform:none!important;
+}
+body .kpi-permission-disabled i{color:#64748b!important}
+</style>
+<?php if (function_exists('isSuperAdmin') && !isSuperAdmin() && function_exists('spokeKpiPermissions') && in_array(basename($_SERVER['SCRIPT_NAME'] ?? ''), ['publications.php','patents.php','conferences.php','webinars.php','internships.php','progress_reports.php'], true)): ?>
+<script>
+(function(){
+const rights=<?= json_encode(spokeKpiPermissions($_SESSION['user_id'])) ?>;
+document.addEventListener('click',function(event){if(event.target.closest('.kpi-permission-disabled')){event.preventDefault();event.stopImmediatePropagation();}},true);
+function updateControls(){
+ document.querySelectorAll('button,a,input[type="submit"]').forEach(function(el){
+ const label=((el.textContent||el.value||'')+' '+(el.title||'')+' '+(el.getAttribute('aria-label')||'')).trim();
+ const href=el.getAttribute('href')||'';
+ const onclick=el.getAttribute('onclick')||'';
+ let operation=null;
+ if(el.matches('.delete-confirm-trigger,.btn-action-delete-red') || /\b(delete|remove attachment)\b/i.test(label) || /openDelete/.test(onclick))operation='delete';
+ else if(el.matches('.edit-btn') || /\b(edit|update|continue editing|withdraw|request correction|resubmit)\b/i.test(label))operation='edit';
+ else if(/\b(add|new progress report|create)\b/i.test(label) || /[?&]action=new(?:&|$)/.test(href))operation='add';
+ if(operation && !rights[operation]){
+ el.classList.add('kpi-permission-disabled');
+ el.setAttribute('aria-disabled','true');
+ el.setAttribute('tabindex','-1');
+ el.title='This action is disabled by Super Admin';
+ if('disabled' in el)el.disabled=true;
+}
+ });
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',updateControls);else updateControls();
+document.addEventListener('shown.bs.modal',updateControls);
+})();
+</script>
+<?php endif; ?>
 </body>
 </html>

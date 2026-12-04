@@ -58,10 +58,21 @@ if (!function_exists('getSafeAnnouncementUrl')) {
 }
 
 // Announcements table schema ensured via /migrations (zero runtime DDL)
+$hasSortOrder = false;
+try {
+    $hasSortOrder = (bool)$pdo->query("SHOW COLUMNS FROM `announcements` LIKE 'sort_order'")->fetch();
+} catch (Throwable $e) {
+    $hasSortOrder = false;
+}
 
 // 1b. HANDLE REORDER ACTION (POST + CSRF)
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'reorder') {
     header('Content-Type: application/json; charset=UTF-8');
+    if (!$hasSortOrder) {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'message' => 'Ticker ordering requires the sort_order database column migration.']);
+        exit;
+    }
     try {
         requireCsrfPost();
         $orderedIds = $_POST['order'] ?? [];
@@ -219,7 +230,8 @@ try {
     $page = min($pg['page'], $total_pages);
     $offset = ($page - 1) * $pg['per_page'];
 
-    $stmt = $pdo->prepare("SELECT * FROM `announcements` $whereSql ORDER BY sort_order ASC, id DESC LIMIT :limit OFFSET :offset");
+    $orderExpr = $hasSortOrder ? 'ORDER BY sort_order ASC, id DESC' : 'ORDER BY id DESC';
+    $stmt = $pdo->prepare("SELECT * FROM `announcements` $whereSql $orderExpr LIMIT :limit OFFSET :offset");
     $stmt->bindValue(':limit', $pg['per_page'], PDO::PARAM_INT);
     $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
     foreach ($binds as $k => $v) {
@@ -235,7 +247,8 @@ try {
 $liveTickerItems = [];
 $eventLinkOptions = [];
 try {
-    $liveTickerItems = $pdo->query("SELECT title, link FROM `announcements` WHERE is_active = 1 ORDER BY sort_order ASC, id DESC LIMIT 12")->fetchAll(PDO::FETCH_ASSOC);
+    $previewOrder = $hasSortOrder ? 'ORDER BY sort_order ASC, id DESC' : 'ORDER BY id DESC';
+    $liveTickerItems = $pdo->query("SELECT title, link FROM `announcements` WHERE is_active = 1 $previewOrder LIMIT 12")->fetchAll(PDO::FETCH_ASSOC);
 } catch (PDOException $e) {
     error_log('ticker_preview_fetch: ' . $e->getMessage());
 }

@@ -6,15 +6,23 @@ if (!isset($pdo)) {
 
 $tickerItems = [];
 try {
-    // 1. Fetch active announcements ordered by sort_order ASC, id DESC
-    $stmtAnn = $pdo->query("SELECT title, link FROM `announcements` WHERE is_active = 1 ORDER BY sort_order ASC, id DESC");
+    // 1. Fetch active announcements ordered by sort_order ASC, id DESC (fallback cleanly if sort_order not migrated)
+    try {
+        $stmtAnn = $pdo->query("SELECT title, link FROM `announcements` WHERE is_active = 1 ORDER BY sort_order ASC, id DESC");
+    } catch (PDOException $eCol) {
+        $stmtAnn = $pdo->query("SELECT title, link FROM `announcements` WHERE is_active = 1 ORDER BY id DESC");
+    }
     while ($ann = $stmtAnn->fetch(PDO::FETCH_ASSOC)) {
         $tickerItems[] = [
             'title' => $ann['title'],
             'link'  => $ann['link'] ?: 'conferences.php'
         ];
     }
+} catch (PDOException $e) {
+    // Silently handle if database error
+}
 
+try {
     // 2. Fetch published events
     $stmtEvt = $pdo->query("SELECT id, title, event_date, end_time, venue FROM `events` WHERE publish_status = 1 ORDER BY event_date ASC");
     while ($evt = $stmtEvt->fetch(PDO::FETCH_ASSOC)) {
