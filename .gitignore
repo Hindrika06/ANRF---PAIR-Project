@@ -6,6 +6,11 @@ credentials.json
 
 # Legacy Archives & Backups
 admin.zip
+*.bak
+*.bak_*
+*.backup
+config.php.backup
+temp_audit_*.html
 
 # Dependencies & IDE/OS artifacts
 vendor/
