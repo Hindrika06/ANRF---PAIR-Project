@@ -197,8 +197,9 @@ $pg = getPaginationState(10);
 $where = [];
 $binds = [];
 if ($search !== '') {
-    $where[] = "(title LIKE :search OR link LIKE :search)";
-    $binds[':search'] = '%' . $search . '%';
+    $where[] = "(title LIKE :search1 OR link LIKE :search2)";
+    $binds[':search1'] = '%' . $search . '%';
+    $binds[':search2'] = '%' . $search . '%';
 }
 if ($filterStatus === '1' || $filterStatus === '0') {
     $where[] = "is_active = :active";
