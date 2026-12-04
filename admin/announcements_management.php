@@ -57,21 +57,7 @@ if (!function_exists('getSafeAnnouncementUrl')) {
     }
 }
 
-// Self-healing: create table if not exists
-try {
-    $pdo->exec("
-        CREATE TABLE IF NOT EXISTS `announcements` (
-            `id` INT AUTO_INCREMENT PRIMARY KEY,
-            `title` VARCHAR(500) NOT NULL,
-            `link` VARCHAR(500) DEFAULT '',
-            `is_active` TINYINT(1) NOT NULL DEFAULT 1,
-            `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-    ");
-} catch (PDOException $e) {
-    // ignore database create errors
-}
+// Announcements table schema ensured via /migrations (zero runtime DDL)
 
 // 1b. HANDLE REORDER ACTION (POST + CSRF)
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'reorder') {

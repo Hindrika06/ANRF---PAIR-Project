@@ -20,52 +20,7 @@ ensureCsrfToken();
 $error   = '';
 $reopenModal = false;
 
-// 0. Self-healing DB Schema Check
-try {
-    $pdo->exec("
-        CREATE TABLE IF NOT EXISTS `homepage_banners` (
-            `id` INT AUTO_INCREMENT PRIMARY KEY,
-            `title` VARCHAR(255) NOT NULL DEFAULT '',
-            `short_description` TEXT DEFAULT NULL,
-            `target_url` VARCHAR(1000) DEFAULT '',
-            `start_datetime` DATETIME DEFAULT NULL,
-            `end_datetime` DATETIME DEFAULT NULL,
-            `institute_prefix` VARCHAR(50) NOT NULL DEFAULT 'all',
-            `image_path` VARCHAR(255) NOT NULL,
-            `caption` VARCHAR(500) DEFAULT '',
-            `display_order` INT NOT NULL DEFAULT 10,
-            `status` ENUM('Active', 'Inactive') NOT NULL DEFAULT 'Active',
-            `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-            KEY `idx_status_dates` (`status`, `start_datetime`, `end_datetime`),
-            KEY `idx_display_order` (`display_order`),
-            KEY `idx_inst_prefix` (`institute_prefix`)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-    ");
-
-    $columns = $pdo->query("SHOW COLUMNS FROM `homepage_banners`")->fetchAll(PDO::FETCH_COLUMN);
-    if (!in_array('title', $columns)) {
-        $pdo->exec("ALTER TABLE `homepage_banners` ADD COLUMN `title` VARCHAR(255) NOT NULL DEFAULT '' AFTER `id`");
-    }
-    if (!in_array('short_description', $columns)) {
-        $pdo->exec("ALTER TABLE `homepage_banners` ADD COLUMN `short_description` TEXT DEFAULT NULL AFTER `title`");
-    }
-    if (!in_array('target_url', $columns)) {
-        $pdo->exec("ALTER TABLE `homepage_banners` ADD COLUMN `target_url` VARCHAR(1000) DEFAULT '' AFTER `short_description`");
-    }
-    if (!in_array('start_datetime', $columns)) {
-        $pdo->exec("ALTER TABLE `homepage_banners` ADD COLUMN `start_datetime` DATETIME DEFAULT NULL AFTER `target_url`");
-    }
-    if (!in_array('end_datetime', $columns)) {
-        $pdo->exec("ALTER TABLE `homepage_banners` ADD COLUMN `end_datetime` DATETIME DEFAULT NULL AFTER `start_datetime`");
-    }
-    if (!in_array('institute_prefix', $columns)) {
-        $pdo->exec("ALTER TABLE `homepage_banners` ADD COLUMN `institute_prefix` VARCHAR(50) NOT NULL DEFAULT 'all' AFTER `end_datetime`");
-        $pdo->exec("ALTER TABLE `homepage_banners` ADD INDEX `idx_inst_prefix` (`institute_prefix`)");
-    }
-} catch (PDOException $e) {
-    // Silently handle schema check
-}
+// Database schema ensured via /migrations (zero runtime DDL)
 
 // 1b. HANDLE REORDER ACTION (DRAG-TO-REORDER / UP-DOWN, POST + CSRF)
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'reorder') {
@@ -339,7 +294,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] 
                 throw new RuntimeException("Security Error: Uploaded file is corrupted or not a readable image.");
             }
 
-            $destFileName = uniqid('poster_', true) . '.' . $ext;
+            $destFileName = 'poster_' . bin2hex(random_bytes(16)) . '.' . $ext;
             $destFullPath = $uploadDir . $destFileName;
 
             if (!optimizeAndSavePoster($f['tmp_name'], $destFullPath, $mime)) {
@@ -682,9 +637,11 @@ $nowStr = date('Y-m-d H:i:s');
                                         <?php if (!empty($b['short_description'])): ?>
                                             <small class="text-muted d-block text-truncate" style="max-width: 280px;"><?= htmlspecialchars($b['short_description']) ?></small>
                                         <?php endif; ?>
-                                        <?php if (!empty($b['target_url'])): ?>
-                                            <a href="<?= htmlspecialchars($b['target_url']) ?>" target="_blank" rel="noopener noreferrer" class="small text-primary text-decoration-none">
-                                                <i class="fa-solid fa-arrow-up-right-from-square me-1"></i> Target Link
+                                        <?php if (!empty($b['target_url']) && isSafeTargetUrl($b['target_url'])):
+                                            $safeBannerHref = preg_match('/^https?:\/\//i', $b['target_url']) ? $b['target_url'] : ('../' . ltrim($b['target_url'], '/'));
+                                        ?>
+                                            <a href="<?= htmlspecialchars($safeBannerHref) ?>" target="_blank" rel="noopener noreferrer" class="small text-primary text-decoration-none">
+                                                <i class="fa-solid fa-arrow-up-right-from-square me-1" aria-hidden="true"></i> Target Link
                                             </a>
                                         <?php endif; ?>
                                     </td>

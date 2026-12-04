@@ -697,8 +697,8 @@ include 'loader.php';
                                     <input type="text" name="venue" id="modal_venue" class="form-control" required value="<?= htmlspecialchars($formValues['venue'] ?? '') ?>" placeholder="Enter venue location">
                                 </div>
                                 <div class="col-md-6 mb-3">
-                                    <label class="form-label text-dark fw-semibold">Status</label>
-                                    <div class="form-control bg-light text-muted" id="modal_status_readonly" aria-readonly="true">
+                                    <span id="modal_status_lbl" class="form-label text-dark fw-semibold d-block">Status</span>
+                                    <div class="form-control bg-light text-muted" id="modal_status_readonly" role="status" aria-labelledby="modal_status_lbl">
                                         Auto: Upcoming / Ongoing / Completed
                                     </div>
                                 </div>

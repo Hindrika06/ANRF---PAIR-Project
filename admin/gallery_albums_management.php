@@ -848,7 +848,7 @@ function buildSafePhotoSrc(?string $rawPath): array {
 
                     <!-- Drag & Drop Multi-File Photo Uploader (shown when creating album) -->
                     <div id="albumCreateUploadSection">
-                        <label class="form-label fw-semibold">Add Photos Now (Optional)</label>
+                        <label for="albumCreatePhotosInput" class="form-label fw-semibold">Add Photos Now (Optional)</label>
                         <div class="pages-dropzone" id="albumCreateDropzone" tabindex="0" role="button" aria-label="Drop album photos here or click to browse">
                             <i class="fa-solid fa-cloud-arrow-up fs-3 text-primary mb-1" aria-hidden="true"></i>
                             <div class="fw-semibold text-dark small">Drag &amp; drop multiple photos here, or click to select</div>
