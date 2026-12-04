@@ -65,6 +65,26 @@ try {
 } catch (PDOException $e) {
     $sliderImages = $defaultSlide;
 }
+
+foreach ($sliderImages as &$__sl) {
+    $__sl['w'] = null;
+    $__sl['h'] = null;
+    $__src = trim((string)($__sl['src'] ?? ''));
+    if ($__src !== '' && preg_match('#^https?://#i', $__src) !== 1) {
+        $__abs = __DIR__ . '/' . ltrim($__src, '/');
+        if (is_file($__abs)) {
+            $__dim = @getimagesize($__abs);
+            if (!empty($__dim[0]) && !empty($__dim[1])) {
+                $__sl['w'] = (int)$__dim[0];
+                $__sl['h'] = (int)$__dim[1];
+            }
+        }
+    }
+}
+unset($__sl);
+$firstSlideAspect = (!empty($sliderImages[0]['w']) && !empty($sliderImages[0]['h']))
+    ? ($sliderImages[0]['w'] . ' / ' . $sliderImages[0]['h'])
+    : '2 / 1';
 ?>
 
 <?php include 'header.php'; ?>
@@ -73,7 +93,7 @@ try {
 <!-- MAIN HOME SLIDER (HORIZONTAL SLIDING CAROUSEL) -->
 <section id="homepage-slider">
     <div class="main-slider">
-        <div class="slider-track" id="slider-track">
+        <div class="slider-track" id="slider-track" style="aspect-ratio: <?= htmlspecialchars($firstSlideAspect) ?>;">
             <?php foreach ($sliderImages as $idx => $slide): ?>
                 <div class="slide <?= $idx === 0 ? 'active' : '' ?>">
                     <img class="slide-bg"
@@ -86,6 +106,7 @@ try {
                          src="<?= htmlspecialchars($slide['src']) ?>"
                          data-at2x="<?= htmlspecialchars($slide['src']) ?>"
                          alt="<?= htmlspecialchars($slide['alt']) ?>"
+                         <?= (!empty($slide['w']) && !empty($slide['h'])) ? ('width="' . (int)$slide['w'] . '" height="' . (int)$slide['h'] . '"') : '' ?>
                          loading="eager"<?= $idx === 0 ? ' fetchpriority="high"' : '' ?>
                          decoding="async">
 
@@ -142,6 +163,22 @@ try {
         let autoplayTimer = null;
         const intervalTime = 5000; // 5 seconds
 
+    function syncSliderHeight() {
+        if (!sliderTrack || !slides || slides.length === 0) return;
+        const activeSlide = slides[index] || slides[0];
+        const fg = activeSlide.querySelector("img.slide-fg") || activeSlide.querySelector("img");
+        const trackW = sliderTrack.clientWidth || (sliderContainer ? sliderContainer.clientWidth : window.innerWidth);
+        if (!fg || !trackW) return;
+        const nw = fg.naturalWidth || parseInt(fg.getAttribute("width") || "0", 10);
+        const nh = fg.naturalHeight || parseInt(fg.getAttribute("height") || "0", 10);
+        if (!nw || !nh) return;
+        const capVh = window.matchMedia("(max-width: 768px)").matches ? 0.60 : 0.80;
+        const maxCapPx = window.innerHeight * capVh;
+        const finalH = Math.max(120, Math.min(trackW * (nh / nw), maxCapPx));
+        sliderTrack.style.aspectRatio = "auto";
+        sliderTrack.style.height = Math.round(finalH) + "px";
+    }
+
     function showSlide(i) {
         if (!slides || slides.length === 0) return;
         index = (i + slides.length) % slides.length;
@@ -165,6 +202,8 @@ try {
                 ind.classList.remove("active");
             }
         });
+
+        syncSliderHeight();
     }
 
     function nextSlide() {
@@ -253,11 +292,24 @@ try {
         }
     }
 
+    slides.forEach((slide) => {
+        const fg = slide.querySelector("img.slide-fg") || slide.querySelector("img");
+        if (fg && !fg.complete) {
+            fg.addEventListener("load", syncSliderHeight);
+        }
+    });
+
+    syncSliderHeight();
+
+    window.addEventListener("resize", syncSliderHeight);
+
     document.addEventListener("DOMContentLoaded", () => {
+        syncSliderHeight();
         ensureAutoplayStarted();
     });
 
     window.addEventListener("load", () => {
+        syncSliderHeight();
         ensureAutoplayStarted();
     });
 
