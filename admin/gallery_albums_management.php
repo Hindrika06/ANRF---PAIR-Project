@@ -450,8 +450,9 @@ try {
         $binds[':prefix'] = $normalizedPrefix;
     }
     if ($search !== '') {
-        $where[] = "(a.album_name LIKE :search OR a.description LIKE :search)";
-        $binds[':search'] = '%' . $search . '%';
+        $where[] = "(a.album_name LIKE :search1 OR a.description LIKE :search2)";
+        $binds[':search1'] = '%' . $search . '%';
+        $binds[':search2'] = '%' . $search . '%';
     }
     $whereSql = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
 
