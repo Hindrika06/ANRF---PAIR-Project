@@ -60,8 +60,23 @@ if (!isSuperAdmin()) {
     safeExportExit('Unauthorized access: Progress Report PDF Export is strictly restricted to Super Admin after approval.', 403);
 }
 
-if ($requestedPrefix && strtolower($requestedPrefix) !== strtolower($prefix)) {
-    safeExportExit('Unauthorized access: Cross-institute export is forbidden.', 403);
+$prefix = $requestedPrefix ?: resolveAdminPrefix();
+if (($prefix === 'all' || !in_array($prefix, $allowedPrefixes, true)) && isSuperAdmin()) {
+    // Attempt auto-discovery across all institute tables for this report ID
+    foreach ($allowedPrefixes as $ap) {
+        $t = "{$ap}_progress_reports";
+        try {
+            $chk = $pdo->prepare("SELECT * FROM `$t` WHERE id = ?");
+            $chk->execute([$reportId]);
+            $found = $chk->fetch(PDO::FETCH_ASSOC);
+            if ($found) {
+                $prefix = $ap;
+                $report = $found;
+                $table = $t;
+                break;
+            }
+        } catch (Throwable $e) {}
+    }
 }
 
 if (!$prefix || !in_array($prefix, $allowedPrefixes, true) || !canEditInstitute($prefix)) {
@@ -70,19 +85,41 @@ if (!$prefix || !in_array($prefix, $allowedPrefixes, true) || !canEditInstitute(
 
 ensureProgressReportsSchema($pdo);
 
-$table = "{$prefix}_progress_reports";
+if (!isset($table)) {
+    $table = "{$prefix}_progress_reports";
+}
 
 // 3. FETCH PROGRESS REPORT DATA
-try {
-    $stmt = $pdo->prepare("SELECT * FROM `$table` WHERE id = :id");
-    $stmt->execute([':id' => $reportId]);
-    $report = $stmt->fetch(PDO::FETCH_ASSOC);
+if (!isset($report) || !$report) {
+    try {
+        $stmt = $pdo->prepare("SELECT * FROM `$table` WHERE id = :id");
+        $stmt->execute([':id' => $reportId]);
+        $report = $stmt->fetch(PDO::FETCH_ASSOC);
 
-    if (!$report) {
-        safeExportExit('Progress Report not found.', 404);
+        if (!$report && isSuperAdmin()) {
+            foreach ($allowedPrefixes as $ap) {
+                if ($ap === $prefix) continue;
+                $t = "{$ap}_progress_reports";
+                try {
+                    $chk = $pdo->prepare("SELECT * FROM `$t` WHERE id = ?");
+                    $chk->execute([$reportId]);
+                    $found = $chk->fetch(PDO::FETCH_ASSOC);
+                    if ($found) {
+                        $prefix = $ap;
+                        $report = $found;
+                        $table = $t;
+                        break;
+                    }
+                } catch (Throwable $e) {}
+            }
+        }
+
+        if (!$report) {
+            safeExportExit('Progress Report not found.', 404);
+        }
+    } catch (Exception $e) {
+        safeExportExit('Database query failed: ' . $e->getMessage(), 500);
     }
-} catch (Exception $e) {
-    safeExportExit('Database query failed: ' . $e->getMessage(), 500);
 }
 
 // 4. FETCH SELECTED KPI RECORDS
@@ -121,7 +158,7 @@ class ProgressReportPDF extends FPDF {
         $this->SetFont('Helvetica', 'B', 14);
         $this->SetTextColor(255, 255, 255);
         $this->SetXY(10, 4);
-        $this->Cell(0, 8, pdfTxt('ANRF-PAIR PROGRAMME — PROGRESS REPORT'), 0, 1, 'L');
+        $this->Cell(0, 8, pdfTxt('ANRF-PAIR PROGRAMME - PROGRESS REPORT'), 0, 1, 'L');
         
         $this->SetFont('Helvetica', 'I', 10);
         $this->SetXY(10, 13);
@@ -474,6 +511,42 @@ if ($showCapacity) {
         $pdf->Cell(0, 6, pdfTxt("    Total Interns Trained: {$internsCount}"), 0, 1, 'L');
         $pdf->Ln(3);
     }
+}
+
+// FINAL SECTION: TECHNOLOGY READINESS LEVELS (TRLs)
+$trlPdfText = !empty($report['trl_notes']) ? $report['trl_notes'] : (!empty($report['training_narrative']) ? $report['training_narrative'] : (!empty($report['workshops_narrative']) ? $report['workshops_narrative'] : ''));
+if (!empty($trlPdfText)) {
+    $pdf->SetFillColor(240, 244, 248);
+    $pdf->SetFont('Helvetica', 'B', 11);
+    $pdf->SetTextColor(15, 76, 129);
+    $pdf->Cell(0, 7, pdfTxt('  TECHNOLOGY READINESS LEVELS (TRLs)'), 0, 1, 'L', true);
+    $pdf->Ln(2);
+
+    $pdf->SetFont('Helvetica', 'B', 10);
+    $pdf->SetTextColor(40, 40, 40);
+    $pdf->Cell(0, 6, pdfTxt('TRL Description & Development Stage:'), 0, 1, 'L');
+    $pdf->SetFont('Helvetica', '', 9.5);
+    $pdf->SetTextColor(60, 60, 60);
+    $pdf->MultiCell(0, 5, pdfTxt($trlPdfText), 0, 'L');
+    $pdf->Ln(4);
+}
+
+// SECTION: ATTACHMENT
+$attachment = getProgressReportAttachment($pdo, $prefix, $reportId);
+if ($attachment) {
+    $pdf->SetFillColor(240, 244, 248);
+    $pdf->SetFont('Helvetica', 'B', 11);
+    $pdf->SetTextColor(15, 76, 129);
+    $pdf->Cell(0, 7, pdfTxt('  ATTACHMENT / SUPPORTING DOCUMENT'), 0, 1, 'L', true);
+    $pdf->Ln(2);
+
+    $pdf->SetFont('Helvetica', 'B', 9.5);
+    $pdf->SetTextColor(40, 40, 40);
+    $pdf->Cell(0, 5, pdfTxt('Attached File: ' . $attachment['original_filename'] . ' (' . formatAttachmentFileSize($attachment['file_size']) . ')'), 0, 1, 'L');
+    $pdf->SetFont('Helvetica', '', 8.5);
+    $pdf->SetTextColor(80, 80, 80);
+    $pdf->Cell(0, 4.5, pdfTxt('Uploaded By: ' . ($attachment['uploaded_by'] ?: 'Admin') . ' on ' . date('d M Y, h:i A', strtotime($attachment['created_at']))), 0, 1, 'L');
+    $pdf->Ln(4);
 }
 
 // SECTION: SIGNATURE & APPROVAL

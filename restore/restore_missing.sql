@@ -1,0 +1,40 @@
+-- =============================================================================
+-- restore/restore_missing.sql
+-- Generated: 2026-12-04 (READ-ONLY audit against localhost `anrf` database)
+--
+-- Source comparison:
+--   Oldest full local dump : backups/local_20261204_163040.sql
+--   Original code (git)    : git show eee658c1:whatsnew.php, eee658c1:gallery-1.php
+--   Target inspected       : localhost MySQL `anrf` (127.0.0.1:3306)
+--
+-- Audit result:
+--   0 rows are missing from the current local DB across all six audited tables:
+--     - announcements     : dump=3  (ids 1, 2, 3)         | current=4  (+ id 38)
+--     - gallery_albums    : dump=3  (ids 125, 126, 127)   | current=5  (+ ids 124, 130)
+--     - gallery_photos    : dump=34 (ids 23..56)          | current=44 (+ ids 59..68)
+--     - homepage_banners  : dump=3  (ids 265, 331, 334)   | current=5  (+ ids 351, 352)
+--     - team              : dump=2  (ids 1, 2)            | current=2
+--     - events            : dump=3  (ids 5, 134, 135)     | current=5  (+ ids 136, 137)
+--
+--   All hardcoded gallery folders from eee658c1:gallery-1.php
+--     - gallery/kickoff meeting
+--     - gallery/pair office Inaguration
+--     - gallery/osmania University two day national workshop
+--   and all 34 images inside them are already present in `gallery_albums` (125-127)
+--   and `gallery_photos` (23-56).
+--
+--   eee658c1:whatsnew.php has no hardcoded ticker items (it queries DB tables;
+--   the 3 legacy ticker items from earlier commit f7c987c7 are already present
+--   in `announcements` ids 1, 2, 3).
+--
+--   Note (non-missing field value differences observed, NOT modified here):
+--     - gallery_albums ids 125, 126: institute_prefix 'all' (dump) -> 'uoh' (current)
+--     - gallery_albums id  127     : institute_prefix 'all' (dump) -> 'ou'  (current)
+--     - homepage_banners id 334    : status 'Active' (dump)        -> 'Inactive' (current)
+--
+-- Statement policy: INSERT ... ON DUPLICATE KEY / INSERT IGNORE only;
+-- no DELETE, DROP, TRUNCATE, or UPDATE statements.
+-- =============================================================================
+
+-- No missing rows to insert.
+SELECT 'No missing rows found in current local DB compared to backups/local_20261204_163040.sql and git commit eee658c1.' AS restore_status;

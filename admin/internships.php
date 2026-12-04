@@ -571,6 +571,7 @@ $total_pis = count($unique_investigators);
                                                         <i class="fa fa-eye"></i>
                                                     </button>
                                                     <?php if (canEditInstitute($prefix)): ?>
+                                                    <?php if (!isSuperAdmin()): ?>
                                                     <button type="button"
                                                             class="btn btn-action-compact btn-action-edit-yellow edit-btn"
                                                             data-bs-toggle="modal"
@@ -586,6 +587,7 @@ $total_pis = count($unique_investigators);
                                                             title="Edit Record">
                                                         <i class="fa fa-pencil"></i>
                                                     </button>
+                                                    <?php endif; ?>
                                                     <button type="button"
                                                             class="btn btn-action-compact btn-action-delete-red delete-confirm-trigger"
                                                             data-id="<?= $item['id'] ?>"

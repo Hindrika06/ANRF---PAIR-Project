@@ -611,9 +611,6 @@ try {
                                                     <i class="fa fa-eye"></i>
                                                 </button>
                                                 <?php if (isSuperAdmin()): ?>
-                                                    <button type="button" class="btn btn-action-compact btn-action-edit-yellow" data-bs-toggle="modal" data-bs-target="#researchModal" onclick="openEditResearchModal(<?= htmlspecialchars(json_encode($r)) ?>)" title="Edit Record">
-                                                        <i class="fa fa-pencil"></i>
-                                                    </button>
                                                     <a href="<?= $navUrl('research_infrastructure.php?action=delete&type=research&id=' . $r['id']) ?>" class="btn btn-action-compact btn-action-delete-red" title="Delete Record" onclick="event.preventDefault(); const targetUrl = this.href; ANRFModal.confirm({ title: 'Delete Research Area?', message: 'Are you sure you want to delete this research area?', confirmText: 'Delete', onConfirm: function() { window.location.href = targetUrl; } });">
                                                         <i class="fa fa-trash"></i>
                                                     </a>
@@ -700,9 +697,11 @@ try {
                                                     <i class="fa fa-eye"></i>
                                                 </button>
                                                 <?php if (canEditInstitute($f['institute_prefix'] ?? $prefix)): ?>
+                                                <?php if (!isSuperAdmin()): ?>
                                                 <button type="button" class="btn btn-action-compact btn-action-edit-yellow" data-bs-toggle="modal" data-bs-target="#facilityModal" onclick="openEditFacilityModal(<?= htmlspecialchars(json_encode($f)) ?>)" title="Edit Record">
                                                     <i class="fa fa-pencil"></i>
                                                 </button>
+                                                <?php endif; ?>
                                                 <a href="<?= $navUrl('research_infrastructure.php?action=delete&type=facility&id=' . $f['id'] . '&record_prefix=' . urlencode($f['institute_prefix'] ?? $prefix)) ?>" class="btn btn-action-compact btn-action-delete-red" title="Delete Record" onclick="event.preventDefault(); const targetUrl = this.href; ANRFModal.confirm({ title: 'Delete Facility?', message: 'Are you sure you want to delete this facility?', confirmText: 'Delete', onConfirm: function() { window.location.href = targetUrl; } });">
                                                     <i class="fa fa-trash"></i>
                                                 </a>

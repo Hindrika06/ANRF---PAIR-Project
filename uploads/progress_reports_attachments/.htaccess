@@ -1,0 +1,9 @@
+# Secure Directory: Deny direct HTTP web access to progress reports attachments
+# Files are exclusively accessed via authenticated, authorized PHP endpoints
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Order deny,allow
+    Deny from all
+</IfModule>

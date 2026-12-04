@@ -903,7 +903,7 @@ $sessionInstPrefix = isSuperAdmin() ? ($prefix !== 'all' ? $prefix : 'uoh') : ($
                                                             title="View Details">
                                                         <i class="fa fa-eye"></i>
                                                     </button>
-                                                    <?php if (canEditInstitute($pub['institute_prefix'] ?? $prefix)): ?>
+                                                    <?php if (!isSuperAdmin() && canEditInstitute($pub['institute_prefix'] ?? $prefix)): ?>
                                                     <button type="button"
                                                             class="btn btn-action-compact btn-action-edit-yellow edit-btn"
                                                             data-bs-toggle="modal"
@@ -922,6 +922,8 @@ $sessionInstPrefix = isSuperAdmin() ? ($prefix !== 'all' ? $prefix : 'uoh') : ($
                                                             title="Edit Record">
                                                         <i class="fa fa-pencil"></i>
                                                     </button>
+                                                    <?php endif; ?>
+                                                    <?php if (canEditInstitute($pub['institute_prefix'] ?? $prefix)): ?>
                                                     <button type="button"
                                                             class="btn btn-action-compact btn-action-delete-red delete-confirm-trigger"
                                                             data-id="<?= $pub['id'] ?>"

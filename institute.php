@@ -15,9 +15,21 @@ $logo_map = [
 ];
 $all_institutes  = array_keys($logo_map);
 
+// Temporary feature toggle: set to false to hide the Progress tab on public Institute page
+$enable_progress_tab = false;
+$default_tab         = $enable_progress_tab ? 'progress' : 'publications';
+
+// Gracefully handle direct access to ?tab=progress when hidden
+if (!$enable_progress_tab && isset($_GET['tab']) && strtolower(trim($_GET['tab'])) === 'progress') {
+    $redirectParams = $_GET;
+    $redirectParams['tab'] = $default_tab;
+    header("Location: institute.php?" . http_build_query($redirectParams), true, 302);
+    exit();
+}
+
 // 1. Sanitize and fall back to the first university if none is specified or valid
 $institute_name = isset($_GET['name']) && in_array(trim($_GET['name']), $all_institutes) ? trim($_GET['name']) : $all_institutes[0];
-$active_tab     = isset($_GET['tab'])  ? $_GET['tab']  : 'progress';
+$active_tab     = isset($_GET['tab'])  ? $_GET['tab']  : $default_tab;
 $institute_logo  = $logo_map[$institute_name] ?? 'logos/default.jpg';
 
 // 2. Map the university name to its database table prefix
@@ -38,7 +50,7 @@ $website_map = [
     'University of Hyderabad'         => 'https://uohyd.ac.in/',
     'Central University of Karnataka' => 'https://cuk.ac.in/',
     'Kannur University'               => 'https://kannuruniversity.ac.in/',
-    'Mahatma Gandhi University'       => 'https://mgu.ac.in/',
+    'Mahatma Gandhi University'       => 'https://www.mgu.ac.in/research/anrf-pair-project/',
     'Osmania University'              => 'https://osmania.ac.in/',
     'Sri Venkateswara University'     => 'https://svuniversity.edu.in/',
     'Yogi Vemana University'          => 'https://yvu.edu.in/',
@@ -105,6 +117,19 @@ if (!function_exists('fetchRows')) {
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
         return $stmt->fetchAll();
+    }
+}
+
+if (!function_exists('renderProgressCellText')) {
+    function renderProgressCellText($text) {
+        if ($text === null) {
+            return '<span class="col-muted">—</span>';
+        }
+        $trimmed = trim((string)$text);
+        if ($trimmed === '' || $trimmed === '—' || $trimmed === '-') {
+            return '<span class="col-muted">—</span>';
+        }
+        return nl2br(htmlspecialchars($trimmed, ENT_QUOTES, 'UTF-8'));
     }
 }
 
@@ -244,6 +269,10 @@ $tabs = [
     'conferences'  => ['label' => 'Conferences', 'count' => count($conferences),    'icon' => '🏛️'],
 ];
 
+if (!$enable_progress_tab) {
+    unset($tabs['progress']);
+}
+
 $tab_labels = [
     'progress'     => ['title' => 'Progress Reports',  'sub' => 'Status updates on active research tasks, covering objectives, methodology, and outcomes to date.'],
     'publications' => ['title' => 'Publications',      'sub' => 'Peer-reviewed journal articles, conference papers, and other scholarly outputs.'],
@@ -269,8 +298,9 @@ $tab_labels = [
         .pub-inst-logo-item { width: 30px !important; height: 30px !important; min-width: 30px !important; min-height: 30px !important; max-width: 30px !important; max-height: 30px !important; border-radius: 50% !important; overflow: hidden !important; background: #ffffff !important; border: 1.5px solid #cbd5e1 !important; box-shadow: 0 1px 3px rgba(0,0,0,0.12) !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; flex-shrink: 0 !important; box-sizing: border-box !important; }
         .pub-logo-stack .pub-inst-logo-item + .pub-inst-logo-item { margin-left: -8px !important; border: 2px solid #ffffff !important; }
         .pub-inst-logo-item img { width: 100% !important; height: 100% !important; max-width: 30px !important; max-height: 30px !important; object-fit: contain !important; padding: 2px !important; display: block !important; border-radius: 50% !important; box-sizing: border-box !important; }
-        .inst-logo-link { display: inline-flex; align-items: center; justify-content: center; height: 100%; max-height: 85px; max-width: 100%; text-decoration: none; cursor: pointer; transition: transform 0.2s ease, opacity 0.2s ease; }
-        .inst-logo-link:hover { opacity: 0.92; transform: scale(1.02); }
+        .inst-logo-link { display: inline-flex; align-items: center; justify-content: center; height: 100%; max-height: 100%; max-width: 100%; text-decoration: none; cursor: pointer; }
+        .inst-logo-link:hover { cursor: pointer; }
+        .inst-logo-link img { cursor: pointer; }
     </style>
 
 </head>
@@ -291,8 +321,8 @@ $tab_labels = [
 
     <div class="inst-card" style="margin-top:12px;">
         <div class="inst-logo-wrap">
-            <a href="<?= htmlspecialchars($institute_website, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener noreferrer" class="inst-logo-link" title="Visit <?= htmlspecialchars($institute_name) ?> official website">
-                <img src="<?= htmlspecialchars($institute_logo) ?>" alt="<?= htmlspecialchars($institute_name) ?> logo">
+            <a href="<?= htmlspecialchars($institute_website, ENT_QUOTES, 'UTF-8') ?>" class="inst-logo-link" title="<?= htmlspecialchars($institute_name) ?> Logo">
+                <img src="<?= htmlspecialchars($institute_logo) ?>" alt="<?= htmlspecialchars($institute_name) ?> Logo">
             </a>
         </div>
         <div class="inst-meta">
@@ -324,6 +354,7 @@ $tab_labels = [
         <?php endforeach; ?>
     </div>
 
+    <?php if ($enable_progress_tab): ?>
     <!-- PROGRESS TAB -->
     <div class="tab-panel <?= $active_tab === 'progress' ? 'active' : '' ?>" id="panel-progress" role="tabpanel">
         <div class="table-card">
@@ -340,20 +371,35 @@ $tab_labels = [
                 </tr></thead>
                 <tbody>
                 <?php foreach ($progress as $i => $r): ?>
+                <?php
+                    $valObjective = $r['approved_objects'] 
+                        ?? $r['approved_objectives'] 
+                        ?? $r['objectives'] 
+                        ?? $r['objective'] 
+                        ?? '';
+                    $valMethodology = $r['methodology'] 
+                        ?? $r['methodologies'] 
+                        ?? '';
+                    $valProgress = $r['summary_progress'] 
+                        ?? $r['progress_summary'] 
+                        ?? $r['progress'] 
+                        ?? $r['summary'] 
+                        ?? '';
+                ?>
                 <tr>
                     <td><div class="row-num"><?= $i + 1 ?></div></td>
-                    <td><div class="col-title"><?= htmlspecialchars($r['project_title']) ?></div></td>
+                    <td><div class="col-title"><?= htmlspecialchars($r['project_title'] ?? '') ?></div></td>
                     <td>
                         <div class="pi-block">
-                            <div><span class="lbl">PI</span><span class="name"><?= htmlspecialchars($r['pi_name']) ?></span></div>
-                            <?php if ($r['co_pi_name']): ?>
+                            <div><span class="lbl">PI</span><span class="name"><?= htmlspecialchars($r['pi_name'] ?? '') ?></span></div>
+                            <?php if (!empty($r['co_pi_name'])): ?>
                             <div><span class="lbl">Co‑PI</span><span class="name"><?= htmlspecialchars($r['co_pi_name']) ?></span></div>
                             <?php endif; ?>
                         </div>
                     </td>
-                    <td class="col-muted"><?= htmlspecialchars($r['approved_objects'] ?? '—') ?></td>
-                    <td class="col-muted"><?= htmlspecialchars($r['methodology'] ?? '—') ?></td>
-                    <td><?= htmlspecialchars($r['summary_progress'] ?? '—') ?></td>
+                    <td class="col-muted"><?= renderProgressCellText($valObjective) ?></td>
+                    <td class="col-muted"><?= renderProgressCellText($valMethodology) ?></td>
+                    <td><?= renderProgressCellText($valProgress) ?></td>
                 </tr>
                 <?php endforeach; ?>
                 </tbody>
@@ -367,29 +413,44 @@ $tab_labels = [
             <div class="card-layout" style="display:none;">
             <?php if ($progress): ?>
                 <?php foreach ($progress as $i => $r): ?>
+                <?php
+                    $valObjective = $r['approved_objects'] 
+                        ?? $r['approved_objectives'] 
+                        ?? $r['objectives'] 
+                        ?? $r['objective'] 
+                        ?? '';
+                    $valMethodology = $r['methodology'] 
+                        ?? $r['methodologies'] 
+                        ?? '';
+                    $valProgress = $r['summary_progress'] 
+                        ?? $r['progress_summary'] 
+                        ?? $r['progress'] 
+                        ?? $r['summary'] 
+                        ?? '';
+                ?>
                 <div class="card-row <?= $i % 2 === 1 ? 'alt' : '' ?>">
                     <div class="card-header">
                         <div class="card-num"><?= $i + 1 ?></div>
-                        <div class="card-title-main"><?= htmlspecialchars($r['project_title']) ?></div>
+                        <div class="card-title-main"><?= htmlspecialchars($r['project_title'] ?? '') ?></div>
                     </div>
                     <div class="card-section">
                         <span class="card-label">Principal Investigator</span>
-                        <div class="card-value"><?= htmlspecialchars($r['pi_name']) ?></div>
-                        <?php if ($r['co_pi_name']): ?>
+                        <div class="card-value"><?= htmlspecialchars($r['pi_name'] ?? '') ?></div>
+                        <?php if (!empty($r['co_pi_name'])): ?>
                         <div class="card-value" style="margin-top:4px;"><strong>Co-PI:</strong> <?= htmlspecialchars($r['co_pi_name']) ?></div>
                         <?php endif; ?>
                     </div>
                     <div class="card-section">
                         <span class="card-label">Objective</span>
-                        <div class="card-value muted"><?= htmlspecialchars($r['approved_objects'] ?? '—') ?></div>
+                        <div class="card-value muted"><?= renderProgressCellText($valObjective) ?></div>
                     </div>
                     <div class="card-section">
                         <span class="card-label">Methodology</span>
-                        <div class="card-value muted"><?= htmlspecialchars($r['methodology'] ?? '—') ?></div>
+                        <div class="card-value muted"><?= renderProgressCellText($valMethodology) ?></div>
                     </div>
                     <div class="card-section">
                         <span class="card-label">Progress</span>
-                        <div class="card-value"><?= htmlspecialchars($r['summary_progress'] ?? '—') ?></div>
+                        <div class="card-value"><?= renderProgressCellText($valProgress) ?></div>
                     </div>
                 </div>
                 <?php endforeach; ?>
@@ -399,6 +460,7 @@ $tab_labels = [
             </div>
         </div>
     </div>
+    <?php endif; ?>
 
     <!-- PUBLICATIONS TAB -->
     <div class="tab-panel <?= $active_tab === 'publications' ? 'active' : '' ?>" id="panel-publications" role="tabpanel">
@@ -898,7 +960,14 @@ $tab_labels = [
 </div>
 
 <script>
+const defaultTab = '<?= $default_tab ?>';
+
 function switchTab(key) {
+    <?php if (!$enable_progress_tab): ?>
+    if (key === 'progress') {
+        key = defaultTab;
+    }
+    <?php endif; ?>
     document.querySelectorAll('.tab-btn').forEach(b => {
         const on = b.dataset.tab === key;
         b.classList.toggle('active', on);
@@ -925,7 +994,7 @@ function switchTab(key) {
 function switchInstitute(name) {
     const url = new URL(window.location);
     url.searchParams.set('name', name);
-    url.searchParams.set('tab', new URLSearchParams(window.location.search).get('tab') || 'progress');
+    url.searchParams.set('tab', new URLSearchParams(window.location.search).get('tab') || defaultTab);
     window.location.href = url.toString();
 }
 
@@ -955,7 +1024,7 @@ document.querySelectorAll('.stat-card').forEach(card => {
 // Initialize on page load
 document.addEventListener('DOMContentLoaded', () => {
     initLayout();
-    switchTab(new URLSearchParams(window.location.search).get('tab') || 'progress');
+    switchTab(new URLSearchParams(window.location.search).get('tab') || defaultTab);
 });
 </script>
 </body>

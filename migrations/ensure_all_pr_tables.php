@@ -2,7 +2,7 @@
 /**
  * Database Migration: Ensure All 7 University Progress Report Tables & Child Tables
  */
-require_once 'c:/Temp/ANRF---PAIR-Project/config.php';
+require_once __DIR__ . '/../config.php';
 
 $prefixes = ['cuk', 'kannur', 'mgu', 'ou', 'svu', 'uoh', 'yvu'];
 

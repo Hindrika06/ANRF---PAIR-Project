@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Banner Sizing Test</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: sans-serif; background: #f8fafc; }
+
+        /* Full-width carousel styles */
+        #homepage-slider {
+            width: 100%;
+            position: relative;
+            overflow: hidden;
+            background: #011c38;
+        }
+
+        .main-slider {
+            position: relative;
+            width: 100%;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .slider-track {
+            display: flex;
+            width: 100%;
+            transition: transform 0.6s cubic-bezier(0.25, 1, 0.5, 1);
+            will-change: transform;
+            align-items: flex-start;
+        }
+
+        .slide {
+            flex: 0 0 100%;
+            width: 100%;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .slide img {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+
+        /* Nav Buttons */
+        .slider-btn {
+            position: absolute;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 45px;
+            height: 45px;
+            border: none;
+            background: rgba(255, 255, 255, 0.85);
+            cursor: pointer;
+            font-size: 22px;
+            z-index: 5;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 4px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+            transition: background 0.3s, color 0.3s;
+        }
+
+        .slider-btn:hover {
+            background: #bc2121;
+            color: #fff;
+        }
+
+        .slider-btn.prev { left: 20px; }
+        .slider-btn.next { right: 20px; }
+
+        /* Indicators */
+        .slider-indicators {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 10px;
+            z-index: 10;
+        }
+
+        .indicator {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background-color: rgba(255, 255, 255, 0.5);
+            cursor: pointer;
+            transition: all 0.3s ease;
+            border: 2px solid transparent;
+        }
+
+        .indicator.active {
+            background-color: #bc2121;
+            transform: scale(1.2);
+            border-color: #fff;
+        }
+    </style>
+</head>
+<body>
+    <section id="homepage-slider">
+        <div class="main-slider">
+            <div class="slider-track" id="slider-track">
+                <div class="slide active">
+                    <img src="uploads/slider/poster_6ad5a764c385d3.61385631.jpeg" alt="SARAL AI Workshop">
+                </div>
+                <div class="slide">
+                    <img src="assets/img/1.jpg" alt="ANRF PAIR Group Photo">
+                </div>
+            </div>
+
+            <div class="slider-indicators">
+                <span class="indicator active" data-slide-to="0"></span>
+                <span class="indicator" data-slide-to="1"></span>
+            </div>
+
+            <button class="slider-btn prev" aria-label="Previous Slide">&#10094;</button>
+            <button class="slider-btn next" aria-label="Next Slide">&#10095;</button>
+        </div>
+    </section>
+
+    <!-- Simulated What's New Ticker -->
+    <div style="background: #003366; color: white; padding: 12px 20px; display: flex; align-items: center; font-weight: bold;">
+        <span style="background: #cc0000; padding: 4px 12px; margin-right: 15px; border-radius: 3px;">What's New</span>
+        <span>Latest updates on ANRF-PAIR Project initiatives and events.</span>
+    </div>
+</body>
+</html>

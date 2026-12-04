@@ -731,6 +731,7 @@ $total_inventors = count($unique_inventors);
                                                     $recPrefix = $patent['institute_prefix'] ?? ($prefix !== 'all' ? $prefix : '');
                                                     if (canEditInstitute($recPrefix)): 
                                                     ?>
+                                                    <?php if (!isSuperAdmin()): ?>
                                                     <button type="button"
                                                             class="btn btn-action-compact btn-action-edit-yellow edit-btn"
                                                             data-bs-toggle="modal"
@@ -754,6 +755,7 @@ $total_inventors = count($unique_inventors);
                                                             title="Edit Record">
                                                         <i class="fa fa-pencil"></i>
                                                     </button>
+                                                    <?php endif; ?>
                                                     <button type="button"
                                                             class="btn btn-action-compact btn-action-delete-red delete-confirm-trigger"
                                                             data-id="<?= $patent['id'] ?>"

@@ -47,8 +47,22 @@ if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
 
         // 2. Update target table approval_status to 'Approved'
         if ($tableName && $recordId) {
-            $upd = $pdo->prepare("UPDATE `$tableName` SET `approval_status` = 'Approved' WHERE id = ?");
-            $upd->execute([$recordId]);
+            if ($req['module_name'] === 'Progress Reports') {
+                $upd = $pdo->prepare("UPDATE `$tableName` SET `approval_status` = 'Approved', `reviewed_by` = ?, `reviewed_at` = NOW() WHERE id = ?");
+                $upd->execute([$approvedBy, $recordId]);
+
+                // Ensure history helper is available and record history
+                $helperFile = dirname(__DIR__) . '/includes/progress_reports_helper.php';
+                if (file_exists($helperFile)) {
+                    require_once $helperFile;
+                    if (function_exists('recordProgressReportHistory')) {
+                        recordProgressReportHistory($pdo, $req['institute_prefix'], $recordId, 'Submitted', 'Approved', 'Approved', null, 'Hub Admin', $approvedBy, 'Approved via Central Approvals Queue');
+                    }
+                }
+            } else {
+                $upd = $pdo->prepare("UPDATE `$tableName` SET `approval_status` = 'Approved' WHERE id = ?");
+                $upd->execute([$recordId]);
+            }
         }
 
         // 3. Update approval_requests log
@@ -76,8 +90,21 @@ if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
 
         // 2. Update target table record (revert fields if UPDATE and old_data available)
         if ($tableName && $recordId) {
-            $upd = $pdo->prepare("UPDATE `$tableName` SET `approval_status` = 'Rejected' WHERE id = ?");
-            $upd->execute([$recordId]);
+            if ($req['module_name'] === 'Progress Reports') {
+                $upd = $pdo->prepare("UPDATE `$tableName` SET `approval_status` = 'Rejected', `rejection_reason` = ?, `reviewed_by` = ?, `reviewed_at` = NOW() WHERE id = ?");
+                $upd->execute([$reason, $rejectedBy, $recordId]);
+
+                $helperFile = dirname(__DIR__) . '/includes/progress_reports_helper.php';
+                if (file_exists($helperFile)) {
+                    require_once $helperFile;
+                    if (function_exists('recordProgressReportHistory')) {
+                        recordProgressReportHistory($pdo, $req['institute_prefix'], $recordId, 'Submitted', 'Rejected', 'Rejected', null, 'Hub Admin', $rejectedBy, $reason);
+                    }
+                }
+            } else {
+                $upd = $pdo->prepare("UPDATE `$tableName` SET `approval_status` = 'Rejected' WHERE id = ?");
+                $upd->execute([$recordId]);
+            }
         }
 
         // 3. Update approval_requests log

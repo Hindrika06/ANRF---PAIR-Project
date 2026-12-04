@@ -220,7 +220,7 @@ function adminRedirect($extraParams = [], $targetPage = null)
         $params = [];
     }
 
-    unset($params['action'], $params['id'], $params['record_prefix']);
+    unset($params['action'], $params['id'], $params['report_id'], $params['record_prefix']);
 
     if (isSuperAdmin()) {
         $activePrefix = resolveAdminPrefix();

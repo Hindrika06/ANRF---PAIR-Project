@@ -361,9 +361,11 @@ try {
                                             <button type="button" class="btn btn-info btn-xs text-white me-1 view-kpi-btn" data-record="<?= htmlspecialchars(json_encode($c), ENT_QUOTES, 'UTF-8') ?>" title="View Details">
                                                 <i class="fa fa-eye"></i>
                                             </button>
+                                            <?php if (!isSuperAdmin()): ?>
                                             <button class="btn btn-warning btn-xs me-1" onclick="openEditModal(<?= htmlspecialchars(json_encode($c)) ?>)" title="Edit Record">
                                                 <i class="fa fa-pencil"></i>
                                             </button>
+                                            <?php endif; ?>
                                             <a href="<?= $navUrl('collaborations_management.php?action=delete&id=' . $c['id'] . '&record_prefix=' . urlencode($c['institute_prefix'] ?? $prefix)) ?>" class="btn btn-danger btn-xs" title="Delete Record" onclick="event.preventDefault(); const targetUrl = this.href; ANRFModal.confirm({ title: 'Delete Collaboration?', message: 'Are you sure you want to delete this collaboration?', confirmText: 'Delete', onConfirm: function() { window.location.href = targetUrl; } });">
                                                 <i class="fa fa-trash"></i>
                                             </a>
