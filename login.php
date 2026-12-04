@@ -42,7 +42,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         // SEC-03: Authenticate strictly via password_verify(). Plaintext fallback removed.
         if ($row && !empty($row['role']) && password_verify($password, $row['password'])) {
-            if (array_key_exists('is_active', $row) && (int)$row['is_active'] === 0) {
+            if (isset($row['is_active']) && (int)$row['is_active'] === 0) {
                 $error = "Your account has been suspended. Please contact the Hub Administrator.";
             } else {
                 $role = $row['role'];

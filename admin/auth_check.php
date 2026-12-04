@@ -44,7 +44,7 @@ try {
     $stmt->execute([$_SESSION['username']]);
     $userRow = $stmt->fetch(PDO::FETCH_ASSOC);
     if ($userRow && !empty($userRow['role']) && !empty($userRow['institute_prefix'])) {
-        if (array_key_exists('is_active', $userRow) && (int)$userRow['is_active'] === 0) {
+        if (isset($userRow['is_active']) && (int)$userRow['is_active'] === 0) {
             session_unset();
             session_destroy();
             header("Location: ../login.php?suspended=1");
