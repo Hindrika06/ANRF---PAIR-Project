@@ -12,7 +12,7 @@ $defaultSlide = [
     ]
 ];
 
-$sliderImages = [];
+$sliderImages = $defaultSlide;
 $nowStr = date('Y-m-d H:i:s');
 
 try {
@@ -60,9 +60,7 @@ try {
                 'is_poster' => true
             ];
         }
-        $sliderImages = !empty($activeSlides) ? $activeSlides : $defaultSlide;
-    } else {
-        $sliderImages = $defaultSlide;
+        $sliderImages = array_merge($defaultSlide, $activeSlides);
     }
 } catch (PDOException $e) {
     $sliderImages = $defaultSlide;
