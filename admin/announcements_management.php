@@ -5,6 +5,7 @@ require_once 'includes/csrf.php';
 require_once 'includes/flash.php';
 require_once 'includes/list_toolbar.php';
 require_once 'includes/empty_state.php';
+require_once 'includes/audit_log.php';
 
 // Auth Guard: Only Super Admin can manage announcements ticker
 if (!isSuperAdmin()) {
@@ -112,8 +113,22 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
         if (!$toggleId || $toggleId <= 0) {
             throw new RuntimeException('Invalid headline selected.');
         }
+        $stmtOld = $pdo->prepare("SELECT is_active FROM `announcements` WHERE id = :id");
+        $stmtOld->execute([':id' => $toggleId]);
+        $oldActive = $stmtOld->fetchColumn();
+        if ($oldActive === false) {
+            throw new RuntimeException('Headline not found.');
+        }
         $stmt = $pdo->prepare("UPDATE `announcements` SET is_active = :st WHERE id = :id");
         $stmt->execute([':st' => $newState, ':id' => $toggleId]);
+        logPagesFieldChanges(
+            $pdo,
+            'announcements',
+            (int)$toggleId,
+            ['is_active' => (int)$oldActive],
+            ['is_active' => $newState],
+            ['is_active']
+        );
         setFlash('success', $newState ? 'Headline set to Active (now shown in ticker).' : 'Headline set to Inactive (hidden from ticker).');
         adminRedirect();
     } catch (PDOException $e) {
@@ -131,12 +146,23 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
         if (!$deleteId || $deleteId <= 0) {
             $error = 'Invalid announcement selected for deletion.';
         } else {
-            $stmtName = $pdo->prepare("SELECT title FROM `announcements` WHERE id = :id");
+            $stmtName = $pdo->prepare("SELECT id, title, link, is_active FROM `announcements` WHERE id = :id");
             $stmtName->execute([':id' => $deleteId]);
-            $annTitle = $stmtName->fetchColumn() ?: ('Ticker #' . $deleteId);
+            $oldAnnRow = $stmtName->fetch(PDO::FETCH_ASSOC);
+            $annTitle = $oldAnnRow['title'] ?? ('Ticker #' . $deleteId);
 
             $stmt = $pdo->prepare("DELETE FROM `announcements` WHERE id = :id");
             $stmt->execute([':id' => $deleteId]);
+            if ($oldAnnRow) {
+                logPagesAudit(
+                    $pdo,
+                    'announcements',
+                    (int)$deleteId,
+                    'DELETE',
+                    json_encode($oldAnnRow, JSON_UNESCAPED_UNICODE),
+                    null
+                );
+            }
             setFlash('success', "News ticker item \"" . mb_substr($annTitle, 0, 60) . "\" deleted.");
             adminRedirect();
         }
@@ -149,18 +175,20 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
 
 // 3. HANDLE FORM SUBMISSIONS (ADD OR EDIT)
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] ?? '', ['delete', 'reorder', 'toggle_active'], true)) {
+    $edit_id_raw = trim($_POST['edit_id'] ?? '');
+    $edit_id   = !empty($edit_id_raw) ? (int)$edit_id_raw : null;
+    $hasPostedActive = array_key_exists('is_active', $_POST);
+    $postedActiveVal = ($hasPostedActive && ((string)$_POST['is_active'] === '1' || $_POST['is_active'] === 'on')) ? 1 : 0;
     $formValues = [
-        'edit_id' => trim($_POST['edit_id'] ?? ''),
+        'edit_id' => $edit_id_raw,
         'title' => trim($_POST['title'] ?? ''),
         'link' => trim($_POST['link'] ?? ''),
-        'is_active' => isset($_POST['is_active']) ? 1 : 0,
+        'is_active' => $hasPostedActive ? $postedActiveVal : 1,
     ];
     try {
         requireCsrfPost();
         $title     = $formValues['title'];
         $link      = $formValues['link'];
-        $is_active = $formValues['is_active'];
-        $edit_id   = !empty($formValues['edit_id']) ? (int)$formValues['edit_id'] : null;
 
         if ($title === '') {
             $error = 'Announcement text/title is required.';
@@ -170,6 +198,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] 
             $reopenModal = true;
         } else {
             if ($edit_id) {
+                $stmtOld = $pdo->prepare("SELECT id, title, link, is_active FROM `announcements` WHERE id = :id");
+                $stmtOld->execute([':id' => $edit_id]);
+                $existingAnn = $stmtOld->fetch(PDO::FETCH_ASSOC);
+                if (!$existingAnn) {
+                    throw new RuntimeException('Announcement record not found.');
+                }
+                // On EDIT: use submitted is_active from form, or keep existing DB value if omitted from POST
+                $is_active = $hasPostedActive ? $postedActiveVal : (int)$existingAnn['is_active'];
+                $formValues['is_active'] = $is_active;
+
                 $stmt = $pdo->prepare("UPDATE `announcements` SET title = :title, link = :link, is_active = :is_active WHERE id = :id");
                 $stmt->execute([
                     ':title'     => $title,
@@ -177,9 +215,18 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] 
                     ':is_active' => $is_active,
                     ':id'        => $edit_id
                 ]);
+                logPagesFieldChanges(
+                    $pdo,
+                    'announcements',
+                    (int)$edit_id,
+                    ['is_active' => (int)$existingAnn['is_active']],
+                    ['is_active' => $is_active],
+                    ['is_active']
+                );
                 setFlash('success', "News ticker item updated.");
                 adminRedirect();
             } else {
+                $is_active = $hasPostedActive ? $postedActiveVal : 1;
                 $stmt = $pdo->prepare("INSERT INTO `announcements` (title, link, is_active) VALUES (:title, :link, :is_active)");
                 $stmt->execute([
                     ':title'     => $title,
@@ -494,6 +541,7 @@ $publicPageOptions = [
                         <input type="hidden" name="link" id="link" value="<?= htmlspecialchars($formValues['link']) ?>">
                     </div>
                     <div class="mb-3 form-check form-switch" style="padding-left: 2.5em;">
+                        <input type="hidden" name="is_active" value="0">
                         <input type="checkbox" name="is_active" id="is_active" class="form-check-input" value="1" <?= $formValues['is_active'] ? 'checked' : '' ?>>
                         <label class="form-check-label fw-semibold text-dark" for="is_active">Publish immediately (Show in scrolling ticker)</label>
                     </div>

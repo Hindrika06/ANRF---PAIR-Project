@@ -6,6 +6,7 @@ require_once 'includes/flash.php';
 require_once 'includes/list_toolbar.php';
 require_once 'includes/empty_state.php';
 require_once 'includes/upload_helper.php';
+require_once 'includes/audit_log.php';
 
 // Auth Guard: Only Super Admin / Hub Admin can manage gallery albums
 if (!isSuperAdmin()) {
@@ -144,6 +145,19 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['a
                 $stmt = $pdo->prepare("DELETE FROM `gallery_albums` WHERE id = ?");
                 $stmt->execute([$del_id]);
 
+                logPagesAudit(
+                    $pdo,
+                    'gallery_albums',
+                    (int)$del_id,
+                    'DELETE',
+                    json_encode([
+                        'album_name' => $albRow['album_name'] ?? '',
+                        'institute_prefix' => $albRow['institute_prefix'] ?? '',
+                        'deleted_photos' => count($photosToRemove),
+                    ], JSON_UNESCAPED_UNICODE),
+                    null
+                );
+
                 foreach ($photosToRemove as $ph) {
                     if (!empty($ph['photo_path'])) {
                         deleteGalleryPhotoFileIfConfirmed($pdo, (string)$ph['photo_path'], $confirmLegacyDelete);
@@ -182,6 +196,17 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['a
                     $pdo->prepare("UPDATE `gallery_albums` SET cover_photo_id = NULL WHERE id = ?")->execute([$photoRow['album_id']]);
                 }
                 $pdo->prepare("DELETE FROM `gallery_photos` WHERE id = ?")->execute([$del_photo_id]);
+                logPagesAudit(
+                    $pdo,
+                    'gallery_photos',
+                    (int)$del_photo_id,
+                    'DELETE',
+                    json_encode([
+                        'album_id' => (int)$photoRow['album_id'],
+                        'photo_path' => $photoRow['photo_path'] ?? '',
+                    ], JSON_UNESCAPED_UNICODE),
+                    null
+                );
                 if (!empty($photoRow['photo_path'])) {
                     deleteGalleryPhotoFileIfConfirmed($pdo, (string)$photoRow['photo_path'], $confirmLegacyDelete);
                 }
@@ -231,6 +256,17 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['a
                 $delPlaceholders = implode(',', array_fill(0, count($deletedIds), '?'));
                 $pdo->prepare("DELETE FROM `gallery_photos` WHERE album_id = ? AND id IN ($delPlaceholders)")->execute(array_merge([$album_id], $deletedIds));
                 foreach ($rows as $r) {
+                    logPagesAudit(
+                        $pdo,
+                        'gallery_photos',
+                        (int)$r['id'],
+                        'DELETE',
+                        json_encode([
+                            'album_id' => (int)$album_id,
+                            'photo_path' => $r['photo_path'] ?? '',
+                        ], JSON_UNESCAPED_UNICODE),
+                        null
+                    );
                     if (!empty($r['photo_path'])) {
                         deleteGalleryPhotoFileIfConfirmed($pdo, (string)$r['photo_path'], $confirmLegacyDelete);
                     }
@@ -301,40 +337,50 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['a
 
 // 3. HANDLE ALBUM SUBMISSIONS (ONE-STEP CREATE WITH PHOTOS OR UPDATE)
 if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['form_type'] ?? '') === 'album') {
+    $edit_album_id_raw = trim($_POST['edit_album_id'] ?? '');
+    $edit_album_id = !empty($edit_album_id_raw) ? (int)$edit_album_id_raw : null;
     $formAlbumValues = [
-        'edit_album_id'    => trim($_POST['edit_album_id'] ?? ''),
+        'edit_album_id'    => $edit_album_id_raw,
         'album_name'       => trim($_POST['album_name'] ?? ''),
         'album_date'       => trim($_POST['album_date'] ?? ''),
         'description'      => trim($_POST['description'] ?? ''),
-        'institute_prefix' => trim($_POST['institute_prefix'] ?? $defaultInstitute),
+        'institute_prefix' => trim((string)($_POST['institute_prefix'] ?? ($edit_album_id ? '' : $defaultInstitute))),
     ];
     try {
         $album_name    = $formAlbumValues['album_name'];
         $album_date    = $formAlbumValues['album_date'];
         $description   = $formAlbumValues['description'];
-        $targetInst    = $formAlbumValues['institute_prefix'];
-        $edit_album_id = !empty($formAlbumValues['edit_album_id']) ? (int)$formAlbumValues['edit_album_id'] : null;
+        $validAlbumPrefixes = array_merge(['all'], $adminAllowedPrefixes);
 
         if ($album_name === '') {
             throw new RuntimeException('Album Name is required.');
         }
-        if (!in_array($targetInst, $adminAllowedPrefixes, true)) {
-            throw new RuntimeException('Please select a valid institute for this album.');
-        }
-        if (!canEditInstitute($targetInst)) {
-            throw new RuntimeException('Security Error: You are not authorized to manage albums for ' . strtoupper($targetInst));
-        }
 
         if ($edit_album_id) {
-            $stmtCheck = $pdo->prepare("SELECT institute_prefix FROM `gallery_albums` WHERE id = ?");
+            $stmtCheck = $pdo->prepare("SELECT id, album_name, institute_prefix FROM `gallery_albums` WHERE id = ?");
             $stmtCheck->execute([$edit_album_id]);
-            $albPfx = $stmtCheck->fetchColumn();
+            $existingAlbum = $stmtCheck->fetch(PDO::FETCH_ASSOC);
 
-            if ($albPfx === false) {
+            if (!$existingAlbum) {
                 throw new RuntimeException('Album not found.');
+            }
+            $albPfx = strtolower(trim((string)($existingAlbum['institute_prefix'] ?? '')));
+            if ($albPfx === '') {
+                $albPfx = 'all';
             }
             if (!canEditInstitute($albPfx)) {
                 throw new RuntimeException('Security Error: You are not authorized to edit albums belonging to ' . strtoupper($albPfx));
+            }
+
+            // On EDIT: use submitted institute_prefix pre-filled from record, or keep existing DB value if omitted
+            $targetInst = strtolower((string)resolveEditFieldFromPost($_POST, 'institute_prefix', $albPfx));
+            $formAlbumValues['institute_prefix'] = $targetInst;
+
+            if (!in_array($targetInst, $validAlbumPrefixes, true)) {
+                throw new RuntimeException('Please select a valid institute for this album.');
+            }
+            if (!canEditInstitute($targetInst)) {
+                throw new RuntimeException('Security Error: You are not authorized to manage albums for ' . strtoupper($targetInst));
             }
 
             $stmt = $pdo->prepare("UPDATE `gallery_albums` SET album_name = :name, album_date = :date, description = :desc, institute_prefix = :inst WHERE id = :id");
@@ -345,6 +391,14 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['f
                 ':inst' => $targetInst,
                 ':id'   => $edit_album_id,
             ]);
+            logPagesFieldChanges(
+                $pdo,
+                'gallery_albums',
+                (int)$edit_album_id,
+                ['institute_prefix' => $albPfx],
+                ['institute_prefix' => $targetInst],
+                ['institute_prefix']
+            );
             setFlash('success', "Album \"{$album_name}\" updated.");
             $redir = buildNavUrl('gallery_albums_management.php?album_id=' . $edit_album_id);
             if ($isAjax) {
@@ -354,6 +408,15 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['f
             }
             adminRedirect(['album_id' => $edit_album_id]);
         } else {
+            $targetInst = strtolower($formAlbumValues['institute_prefix'] !== '' ? $formAlbumValues['institute_prefix'] : $defaultInstitute);
+            $formAlbumValues['institute_prefix'] = $targetInst;
+            if (!in_array($targetInst, $validAlbumPrefixes, true)) {
+                throw new RuntimeException('Please select a valid institute for this album.');
+            }
+            if (!canEditInstitute($targetInst)) {
+                throw new RuntimeException('Security Error: You are not authorized to manage albums for ' . strtoupper($targetInst));
+            }
+
             $stmt = $pdo->prepare("INSERT INTO `gallery_albums` (album_name, album_date, description, institute_prefix) VALUES (:name, :date, :desc, :prefix)");
             $stmt->execute([
                 ':name'   => $album_name,
@@ -929,12 +992,16 @@ function buildSafePhotoSrc(?string $rawPath): array {
                         <div class="col-md-6 mb-3">
                             <label for="album_institute_prefix" class="form-label fw-semibold">Institute <span class="text-danger">*</span></label>
                             <select name="institute_prefix" id="album_institute_prefix" class="form-select" required>
+                                <option value="all" <?= ($formAlbumValues['institute_prefix'] === 'all') ? 'selected' : '' ?>>All Institutes (Shared)</option>
                                 <?php foreach ($adminAllowedPrefixes as $ap): ?>
                                     <option value="<?= htmlspecialchars($ap) ?>" <?= ($formAlbumValues['institute_prefix'] === $ap) ? 'selected' : '' ?>>
                                         <?= htmlspecialchars(getInstituteFullName($ap)) ?>
                                     </option>
                                 <?php endforeach; ?>
                             </select>
+                            <div id="albumAllInstitutesNote" class="form-text fw-semibold <?= ($formAlbumValues['institute_prefix'] === 'all') ? '' : 'd-none' ?>" style="color: #024283;">
+                                <i class="fa-solid fa-circle-info me-1" aria-hidden="true"></i>Shown for all institutes
+                            </div>
                         </div>
                         <div class="col-md-6 mb-3">
                             <label for="description" class="form-label fw-semibold">Album Description</label>
@@ -1145,8 +1212,21 @@ function buildSafePhotoSrc(?string $rawPath): array {
 
     var createUploader = null;
 
+    function syncAlbumAllInstitutesNote() {
+        var sel = document.getElementById('album_institute_prefix');
+        var note = document.getElementById('albumAllInstitutesNote');
+        if (sel && note) {
+            note.classList.toggle('d-none', sel.value !== 'all');
+        }
+    }
+
     document.addEventListener("DOMContentLoaded", function () {
         getAlbumModal();
+        var albumInstSel = document.getElementById('album_institute_prefix');
+        if (albumInstSel) {
+            albumInstSel.addEventListener('change', syncAlbumAllInstitutesNote);
+        }
+        syncAlbumAllInstitutesNote();
         createUploader = wireDropzone('albumCreateDropzone', 'albumCreatePhotosInput', 'albumCreatePreviewGrid', 'albumForm', 'albumSubmitBtn', 'albumAjaxError');
         wireDropzone('albumDetailDropzone', 'albumDetailPhotosInput', 'albumDetailPreviewGrid', 'albumPhotoUploadForm', 'albumDetailUploadBtn', null);
 
@@ -1216,6 +1296,7 @@ function buildSafePhotoSrc(?string $rawPath): array {
         document.getElementById('album_date').value = '';
         document.getElementById('description').value = '';
         document.getElementById('album_institute_prefix').value = defaultInstitute;
+        syncAlbumAllInstitutesNote();
         document.getElementById('albumCreateUploadSection').classList.remove('d-none');
         document.getElementById('albumAjaxError').classList.add('d-none');
         if (createUploader) createUploader.reset();
@@ -1230,8 +1311,9 @@ function buildSafePhotoSrc(?string $rawPath): array {
         document.getElementById('album_name').value = album.album_name || '';
         document.getElementById('album_date').value = album.album_date || '';
         document.getElementById('description').value = album.description || '';
-        var inst = (album.institute_prefix && album.institute_prefix !== 'all') ? album.institute_prefix : defaultInstitute;
+        var inst = (album.institute_prefix && String(album.institute_prefix).trim() !== '') ? String(album.institute_prefix).trim().toLowerCase() : 'all';
         document.getElementById('album_institute_prefix').value = inst;
+        syncAlbumAllInstitutesNote();
         document.getElementById('albumCreateUploadSection').classList.add('d-none');
         document.getElementById('albumAjaxError').classList.add('d-none');
         document.getElementById('albumModalTitle').innerText = 'Edit Gallery Album';

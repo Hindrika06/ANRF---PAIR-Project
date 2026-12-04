@@ -5,6 +5,7 @@ require_once 'includes/csrf.php';
 require_once 'includes/flash.php';
 require_once 'includes/list_toolbar.php';
 require_once 'includes/empty_state.php';
+require_once 'includes/audit_log.php';
 
 // Auth Guard: Only Super Admin / Hub Admin can manage drive event links
 if (!isSuperAdmin()) {
@@ -51,12 +52,23 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
             $error = 'You are not allowed to delete records for this institute.';
         } else {
             $deleteTable = "{$deletePrefix}_gallery_events";
-            $stmtName = $pdo->prepare("SELECT event_name FROM `$deleteTable` WHERE id = :id");
+            $stmtName = $pdo->prepare("SELECT * FROM `$deleteTable` WHERE id = :id");
             $stmtName->execute([':id' => $deleteId]);
-            $evTitle = $stmtName->fetchColumn() ?: 'Event #' . $deleteId;
+            $oldGalRow = $stmtName->fetch(PDO::FETCH_ASSOC);
+            $evTitle = $oldGalRow['event_name'] ?? 'Event #' . $deleteId;
 
             $stmt = $pdo->prepare("DELETE FROM `$deleteTable` WHERE id = :id");
             $stmt->execute([':id' => $deleteId]);
+            if ($oldGalRow) {
+                logPagesAudit(
+                    $pdo,
+                    $deleteTable,
+                    (int)$deleteId,
+                    'DELETE',
+                    json_encode($oldGalRow, JSON_UNESCAPED_UNICODE),
+                    null
+                );
+            }
             setFlash('success', "Event photo link \"{$evTitle}\" deleted.");
             adminRedirect();
         }
@@ -69,9 +81,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
 
 // 2. HANDLE FORM SUBMISSIONS (ADD OR EDIT)
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !== 'delete') {
+    $edit_id_raw = trim($_POST['edit_id'] ?? '');
+    $edit_id = !empty($edit_id_raw) ? (int)$edit_id_raw : null;
     $formValues = [
-        'edit_id' => trim($_POST['edit_id'] ?? ''),
-        'target_institute' => trim($_POST['target_institute'] ?? ($prefix !== 'all' ? $prefix : '')),
+        'edit_id' => $edit_id_raw,
+        'target_institute' => trim($_POST['target_institute'] ?? ($edit_id ? '' : ($prefix !== 'all' ? $prefix : ''))),
         'event_name' => trim($_POST['event_name'] ?? ''),
         'coordinator_name' => trim($_POST['coordinator_name'] ?? ''),
         'event_date' => trim($_POST['event_date'] ?? ''),
@@ -87,11 +101,22 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !=
         $photos_drive_link = $formValues['photos_drive_link'];
         $category          = $formValues['category'] ?: 'General';
         $description       = $formValues['description'];
-        $edit_id           = !empty($formValues['edit_id']) ? (int)$formValues['edit_id'] : null;
 
         $requestedInst = $formValues['target_institute'];
-        if ($requestedInst === '' && $prefix !== 'all') {
+        if (!$edit_id && $requestedInst === '' && $prefix !== 'all') {
             $requestedInst = $prefix;
+        }
+        if ($edit_id && $requestedInst === '') {
+            // If omitted on EDIT, find the record's existing institute table rather than using header prefix
+            foreach ($adminAllowedPrefixes as $candPfx) {
+                $candStmt = $pdo->prepare("SELECT id FROM `{$candPfx}_gallery_events` WHERE id = :id");
+                $candStmt->execute([':id' => $edit_id]);
+                if ($candStmt->fetchColumn()) {
+                    $requestedInst = $candPfx;
+                    $formValues['target_institute'] = $candPfx;
+                    break;
+                }
+            }
         }
 
         if ($event_name === '') {

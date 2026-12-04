@@ -6,6 +6,7 @@ require_once 'includes/flash.php';
 require_once 'includes/list_toolbar.php';
 require_once 'includes/empty_state.php';
 require_once 'includes/upload_helper.php';
+require_once 'includes/audit_log.php';
 
 // Auth Guard: Only Super Admin can access team management
 if (!isSuperAdmin()) {
@@ -85,12 +86,27 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
         if (!$deleteId || $deleteId <= 0) {
             $error = 'Invalid team member selected for deletion.';
         } else {
-            $stmt = $pdo->prepare("SELECT full_name, profile_image FROM `team` WHERE id = :id");
+            $stmt = $pdo->prepare("SELECT full_name, university, status, profile_image FROM `team` WHERE id = :id");
             $stmt->execute([':id' => $deleteId]);
             $row = $stmt->fetch();
 
             $stmt = $pdo->prepare("DELETE FROM `team` WHERE id = :id");
             $stmt->execute([':id' => $deleteId]);
+
+            if ($row) {
+                logPagesAudit(
+                    $pdo,
+                    'team',
+                    (int)$deleteId,
+                    'DELETE',
+                    json_encode([
+                        'full_name' => $row['full_name'] ?? '',
+                        'university' => $row['university'] ?? '',
+                        'status' => $row['status'] ?? '',
+                    ], JSON_UNESCAPED_UNICODE),
+                    null
+                );
+            }
 
             if ($row && !empty($row['profile_image']) && file_exists('../' . $row['profile_image'])) {
                 @unlink('../' . $row['profile_image']);
@@ -109,8 +125,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
 // 3. HANDLE FORM SUBMISSIONS (ADD OR UPDATE)
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] ?? '', ['delete', 'reorder'], true)) {
     $newUploadedPath = null;
+    $edit_id_raw = trim($_POST['edit_id'] ?? '');
+    $edit_id = !empty($edit_id_raw) ? (int)$edit_id_raw : null;
+    $hasPostedStatus = array_key_exists('status', $_POST);
     $formValues = [
-        'edit_id' => trim($_POST['edit_id'] ?? ''),
+        'edit_id' => $edit_id_raw,
         'full_name' => trim($_POST['full_name'] ?? ''),
         'designation' => trim($_POST['designation'] ?? ''),
         'department' => trim($_POST['department'] ?? ''),
@@ -123,10 +142,22 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] 
         'orcid' => trim($_POST['orcid'] ?? ''),
         'research_area' => trim($_POST['research_area'] ?? ''),
         'display_order' => isset($_POST['display_order']) ? max(1, (int)$_POST['display_order']) : 10,
-        'status' => $_POST['status'] ?? 'Inactive',
+        'status' => $hasPostedStatus ? trim((string)$_POST['status']) : 'Active',
     ];
     try {
         requireCsrfPost();
+        $existingTeamRow = null;
+        if ($edit_id) {
+            $stmtEx = $pdo->prepare("SELECT * FROM `team` WHERE id = :id");
+            $stmtEx->execute([':id' => $edit_id]);
+            $existingTeamRow = $stmtEx->fetch(PDO::FETCH_ASSOC);
+            if (!$existingTeamRow) {
+                throw new RuntimeException('Team member record not found.');
+            }
+            // On EDIT: preserve existing status/university if omitted from POST
+            $formValues['status'] = (string)resolveEditFieldFromPost($_POST, 'status', (string)($existingTeamRow['status'] ?? 'Active'));
+            $formValues['university'] = (string)resolveEditFieldFromPost($_POST, 'university', (string)($existingTeamRow['university'] ?? ''));
+        }
         $full_name      = $formValues['full_name'];
         $designation    = $formValues['designation'];
         $department     = $formValues['department'];
@@ -144,7 +175,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] 
             throw new RuntimeException('Invalid status value.');
         }
         $status         = $rawStatus;
-        $edit_id        = !empty($formValues['edit_id']) ? (int)$formValues['edit_id'] : null;
 
         $removePhoto    = !empty($_POST['remove_photo']) && $edit_id;
 
@@ -217,6 +247,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] 
                 }
                 $stmt = $pdo->prepare("UPDATE `team` SET $setCols WHERE id = :id");
                 $stmt->execute($params);
+
+                logPagesFieldChanges(
+                    $pdo,
+                    'team',
+                    (int)$edit_id,
+                    ['status' => $existingTeamRow['status'] ?? ''],
+                    ['status' => $status],
+                    ['status']
+                );
 
                 if ($oldImageToDelete && file_exists('../' . $oldImageToDelete)) {
                     @unlink('../' . $oldImageToDelete);

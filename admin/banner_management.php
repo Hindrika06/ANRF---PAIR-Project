@@ -5,6 +5,7 @@ require_once 'includes/csrf.php';
 require_once 'includes/flash.php';
 require_once 'includes/list_toolbar.php';
 require_once 'includes/empty_state.php';
+require_once 'includes/audit_log.php';
 requireHubAdmin();
 
 date_default_timezone_set('Asia/Kolkata');
@@ -101,6 +102,20 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
 
         $stmt = $pdo->prepare("DELETE FROM `homepage_banners` WHERE id = :id");
         $stmt->execute([':id' => $deleteId]);
+
+        logPagesAudit(
+            $pdo,
+            'homepage_banners',
+            (int)$deleteId,
+            'DELETE',
+            json_encode([
+                'title' => $row['title'] ?? '',
+                'institute_prefix' => $row['institute_prefix'] ?? '',
+                'status' => $row['status'] ?? '',
+                'image_path' => $row['image_path'] ?? '',
+            ], JSON_UNESCAPED_UNICODE),
+            null
+        );
 
         if (!empty($row['image_path'])) {
             $relBanner = ltrim(str_replace('\\', '/', (string)$row['image_path']), '/');
@@ -212,7 +227,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] 
             throw new RuntimeException("Invalid Target URL. Enter an https:// or http:// URL or a safe internal page path (javascript:, data:, and vbscript: links are not allowed).");
         }
         $display_order     = isset($_POST['display_order']) ? (int)$_POST['display_order'] : 10;
-        $status            = in_array($_POST['status'] ?? 'Active', ['Active', 'Inactive']) ? $_POST['status'] : 'Active';
 
         // Edit ID validation: STRICTLY used and verified only when form_mode is 'edit'
         $edit_id = null;
@@ -234,18 +248,39 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] 
             if (!canEditInstitute($existing['institute_prefix'])) {
                 throw new RuntimeException("Security Error: You are not authorized to modify posters belonging to " . strtoupper($existing['institute_prefix']));
             }
-        }
 
-        // Server-Side Institute Isolation:
-        // Super Admin can select target prefix; regular Spoke Admin is LOCKED strictly to their assigned $_SESSION['institute_prefix']
-        if ($isSuper) {
-            $targetPrefix = trim($_POST['institute_prefix'] ?? $prefix);
-            if (!isValidPrefix($targetPrefix)) {
-                $targetPrefix = ($prefix === 'all') ? 'all' : $prefix;
+            // On EDIT: institute_prefix and status come strictly from submitted form pre-filled from DB,
+            // never from the active header prefix; if omitted from POST, keep existing DB value.
+            $existingPrefix = strtolower(trim((string)($existing['institute_prefix'] ?? '')));
+            if ($existingPrefix === '') {
+                $existingPrefix = 'all';
+            }
+            if ($isSuper) {
+                $targetPrefix = strtolower((string)resolveEditFieldFromPost($_POST, 'institute_prefix', $existingPrefix));
+                if (!isValidPrefix($targetPrefix)) {
+                    throw new RuntimeException("Please select a valid target institute.");
+                }
+            } else {
+                $targetPrefix = $existingPrefix;
+            }
+
+            $existingStatus = in_array($existing['status'] ?? '', ['Active', 'Inactive'], true) ? $existing['status'] : 'Active';
+            $status = (string)resolveEditFieldFromPost($_POST, 'status', $existingStatus);
+            if (!in_array($status, ['Active', 'Inactive'], true)) {
+                throw new RuntimeException("Please select a valid status.");
             }
         } else {
-            // Institute Admin CANNOT modify target institute prefix — locked to assigned session
-            $targetPrefix = $_SESSION['institute_prefix'];
+            // Mode = CREATE: active-institute default applies only to ADD
+            $status = in_array($_POST['status'] ?? 'Active', ['Active', 'Inactive'], true) ? $_POST['status'] : 'Active';
+            if ($isSuper) {
+                $targetPrefix = strtolower(trim((string)($_POST['institute_prefix'] ?? $prefix)));
+                if (!isValidPrefix($targetPrefix)) {
+                    $targetPrefix = ($prefix === 'all') ? 'all' : $prefix;
+                }
+            } else {
+                // Institute Admin CANNOT modify target institute prefix — locked to assigned session
+                $targetPrefix = $_SESSION['institute_prefix'];
+            }
         }
 
         $start_datetime = !empty($_POST['start_datetime']) ? date('Y-m-d H:i:s', strtotime($_POST['start_datetime'])) : null;
@@ -388,6 +423,21 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] 
                     }
                 }
             }
+
+            logPagesFieldChanges(
+                $pdo,
+                'homepage_banners',
+                (int)$edit_id,
+                [
+                    'institute_prefix' => $existingPrefix,
+                    'status' => $existingStatus,
+                ],
+                [
+                    'institute_prefix' => $targetPrefix,
+                    'status' => $status,
+                ],
+                ['institute_prefix', 'status']
+            );
 
             setFlash('success', "Homepage banner \"{$title}\" updated.");
             adminRedirect();
@@ -1145,11 +1195,14 @@ body,
                             <div class="mb-3">
                                 <label for="institute_prefix" class="form-label fw-semibold">Target Institute</label>
                                 <select name="institute_prefix" id="institute_prefix" class="form-select">
-                                    <option value="all">All Institutes (Combined View)</option>
+                                    <option value="all" <?= $prefix === 'all' ? 'selected' : '' ?>>All Institutes (Combined View)</option>
                                     <?php foreach ($adminPrefixFullNames as $p => $lbl): if ($p === 'all') continue; ?>
                                         <option value="<?= $p ?>" <?= $p === $prefix ? 'selected' : '' ?>><?= htmlspecialchars($lbl) ?></option>
                                     <?php endforeach; ?>
                                 </select>
+                                <div id="bannerAllInstitutesNote" class="form-text fw-semibold <?= $prefix === 'all' ? '' : 'd-none' ?>" style="color: #024283;">
+                                    <i class="fa-solid fa-circle-info me-1" aria-hidden="true"></i>Shown for all institutes
+                                </div>
                             </div>
                             <?php endif; ?>
 
@@ -1239,6 +1292,14 @@ body,
 <script>
     var slideModalInstance = null;
 
+    function syncBannerAllInstitutesNote() {
+        var sel = document.getElementById('institute_prefix');
+        var note = document.getElementById('bannerAllInstitutesNote');
+        if (sel && note) {
+            note.classList.toggle('d-none', sel.value !== 'all');
+        }
+    }
+
     function getSlideModalInstance() {
         var modalEl = document.getElementById('slideModal');
         if (!modalEl) return null;
@@ -1283,6 +1344,7 @@ body,
         if (instSelect) {
             instSelect.value = '<?= $prefix ?>';
         }
+        syncBannerAllInstitutesNote();
 
         var imageInput = document.getElementById('image');
         if (imageInput) {
@@ -1344,14 +1406,18 @@ body,
 
         var instSelect = document.getElementById('institute_prefix');
         if (instSelect) {
-            instSelect.value = slide.institute_prefix || 'all';
+            var slideInst = (slide.institute_prefix && String(slide.institute_prefix).trim() !== '')
+                ? String(slide.institute_prefix).trim().toLowerCase()
+                : 'all';
+            instSelect.value = slideInst;
         }
+        syncBannerAllInstitutesNote();
 
         document.getElementById('start_datetime').value = slide.start_datetime ? slide.start_datetime.replace(' ', 'T').substring(0, 16) : '';
         document.getElementById('end_datetime').value = slide.end_datetime ? slide.end_datetime.replace(' ', 'T').substring(0, 16) : '';
 
         document.getElementById('display_order').value = slide.display_order;
-        document.getElementById('status').value = slide.status;
+        document.getElementById('status').value = (slide.status === 'Inactive' || slide.status === 'Active') ? slide.status : 'Active';
 
         var imageInput = document.getElementById('image');
         if (imageInput) {
@@ -1442,6 +1508,11 @@ body,
         if (window.PagesUI && typeof window.PagesUI.initDragReorder === 'function') {
             window.PagesUI.initDragReorder('#bannersTableBody', saveBannerOrder);
         }
+        var instSelectEl = document.getElementById('institute_prefix');
+        if (instSelectEl) {
+            instSelectEl.addEventListener('change', syncBannerAllInstitutesNote);
+        }
+        syncBannerAllInstitutesNote();
 
         document.addEventListener('click', function (e) {
             var btn = e.target.closest('.js-move-banner');

@@ -6,6 +6,7 @@ require_once 'includes/flash.php';
 require_once 'includes/list_toolbar.php';
 require_once 'includes/empty_state.php';
 require_once 'includes/upload_helper.php';
+require_once 'includes/audit_log.php';
 
 // Auth Guard: Only Super Admin / Hub Admin can manage event calendar
 if (!isSuperAdmin()) {
@@ -42,12 +43,27 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
             if (!$deleteId || $deleteId <= 0) {
                 $error = 'Invalid event selected for deletion.';
             } else {
-                $stmt = $pdo->prepare("SELECT title, image, qr_code_image FROM `events` WHERE id = :id");
+                $stmt = $pdo->prepare("SELECT title, university_id, status, publish_status, image, qr_code_image FROM `events` WHERE id = :id");
                 $stmt->execute([':id' => $deleteId]);
                 $row = $stmt->fetch();
 
                 $stmt = $pdo->prepare("DELETE FROM `events` WHERE id = :id");
                 $stmt->execute([':id' => $deleteId]);
+                if ($row) {
+                    logPagesAudit(
+                        $pdo,
+                        'events',
+                        (int)$deleteId,
+                        'DELETE',
+                        json_encode([
+                            'title' => $row['title'] ?? '',
+                            'university_id' => $row['university_id'] ?? '',
+                            'status' => $row['status'] ?? '',
+                            'publish_status' => $row['publish_status'] ?? '',
+                        ], JSON_UNESCAPED_UNICODE),
+                        null
+                    );
+                }
 
                 if ($row && !empty($row['image']) && file_exists('../' . $row['image'])) {
                     @unlink('../' . $row['image']);
@@ -79,13 +95,23 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
         if (!$evId || !in_array($newPub, [0, 1], true)) {
             throw new RuntimeException('Invalid publish toggle request.');
         }
-        $stmt = $pdo->prepare("SELECT title FROM `events` WHERE id = ?");
+        $stmt = $pdo->prepare("SELECT title, publish_status FROM `events` WHERE id = ?");
         $stmt->execute([$evId]);
-        $evTitle = $stmt->fetchColumn();
-        if ($evTitle === false) {
+        $evRow = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$evRow) {
             throw new RuntimeException('Event not found.');
         }
+        $evTitle = $evRow['title'];
+        $oldPub = (int)$evRow['publish_status'];
         $pdo->prepare("UPDATE `events` SET publish_status = ? WHERE id = ?")->execute([$newPub, $evId]);
+        logPagesFieldChanges(
+            $pdo,
+            'events',
+            (int)$evId,
+            ['publish_status' => $oldPub],
+            ['publish_status' => $newPub],
+            ['publish_status']
+        );
         $lbl = ($newPub === 1) ? 'published' : 'moved to Draft';
         setFlash('success', "Event \"{$evTitle}\" {$lbl}.");
         adminRedirect();
@@ -106,9 +132,40 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] 
         if (!$is_super) {
             throw new RuntimeException('Only Hub Admins are allowed to edit or add events.');
         }
+        $edit_id                 = !empty($_POST['edit_id']) ? (int)$_POST['edit_id'] : null;
+        $existingRow             = null;
+        if ($edit_id) {
+            $stmtOld = $pdo->prepare("SELECT * FROM `events` WHERE id = :id");
+            $stmtOld->execute([':id' => $edit_id]);
+            $existingRow = $stmtOld->fetch(PDO::FETCH_ASSOC);
+            if (!$existingRow) {
+                throw new RuntimeException('Event record not found.');
+            }
+        }
+
         $title                   = trim($_POST['title'] ?? '');
         $description             = trim($_POST['description'] ?? '');
-        $university_id           = trim($_POST['university_id'] ?? ($active_prefix ?: 'all'));
+        if ($edit_id) {
+            // On EDIT: use submitted university_id & publish_status pre-filled from DB, never active header prefix
+            $existingUni = strtolower(trim((string)($existingRow['university_id'] ?? '')));
+            if ($existingUni === '') {
+                $existingUni = 'all';
+            }
+            $university_id = strtolower((string)resolveEditFieldFromPost($_POST, 'university_id', $existingUni));
+            $publish_status = array_key_exists('publish_status', $_POST)
+                ? (((string)$_POST['publish_status'] === '1' || $_POST['publish_status'] === 'on') ? 1 : 0)
+                : (int)$existingRow['publish_status'];
+        } else {
+            // On ADD: active-institute default applies
+            $university_id  = strtolower(trim((string)($_POST['university_id'] ?? ($active_prefix ?: 'all'))));
+            $publish_status = (!array_key_exists('publish_status', $_POST) || (string)$_POST['publish_status'] === '1' || $_POST['publish_status'] === 'on') ? 1 : 0;
+        }
+        if (!isValidPrefix($university_id)) {
+            throw new RuntimeException('Please select a valid target university.');
+        }
+        $formValues['university_id'] = $university_id;
+        $formValues['publish_status'] = $publish_status;
+
         $event_date              = trim($_POST['event_date'] ?? '');
         $end_date                = !empty($_POST['end_date']) ? trim($_POST['end_date']) : $event_date;
         $start_time              = trim($_POST['start_time'] ?? '');
@@ -116,7 +173,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] 
         $venue                   = trim($_POST['venue'] ?? '');
         $event_type              = trim($_POST['event_type'] ?? '');
         $visibility              = in_array($_POST['visibility'] ?? 'public', ['public', 'university_only'], true) ? $_POST['visibility'] : 'public';
-        $publish_status          = isset($_POST['publish_status']) ? 1 : 0;
         $coordinator             = trim($_POST['coordinator'] ?? '');
         $resource_person         = trim($_POST['resource_person'] ?? '');
         $organizer               = trim($_POST['organizer'] ?? '');
@@ -126,7 +182,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] 
         $organising_committee    = trim($_POST['organising_committee'] ?? '');
         $registration_guidelines = trim($_POST['registration_guidelines'] ?? '');
         $training_schedule       = trim($_POST['training_schedule'] ?? '');
-        $edit_id                 = !empty($_POST['edit_id']) ? (int)$_POST['edit_id'] : null;
         $removeImage             = !empty($_POST['remove_image']);
         $removeQr                = !empty($_POST['remove_qr_code']);
 
@@ -152,14 +207,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] 
         $qrCodeFile = null;
         $oldImageToDelete = null;
         $oldQrToDelete = null;
-
-        if ($edit_id) {
-            $stmtOld = $pdo->prepare("SELECT image, qr_code_image FROM `events` WHERE id = :id");
-            $stmtOld->execute([':id' => $edit_id]);
-            $existingRow = $stmtOld->fetch();
-        } else {
-            $existingRow = null;
-        }
 
         // Handle banner/image upload
         if (!empty($_FILES['image']['name'])) {
@@ -242,6 +289,23 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] 
             $sql .= " WHERE id = :id";
             $stmt = $pdo->prepare($sql);
             $stmt->execute($binds);
+
+            logPagesFieldChanges(
+                $pdo,
+                'events',
+                (int)$edit_id,
+                [
+                    'university_id' => $existingRow['university_id'] ?? '',
+                    'status' => $existingRow['status'] ?? '',
+                    'publish_status' => (int)($existingRow['publish_status'] ?? 0),
+                ],
+                [
+                    'university_id' => $university_id,
+                    'status' => $status,
+                    'publish_status' => $publish_status,
+                ],
+                ['university_id', 'status', 'publish_status']
+            );
 
             if ($oldImageToDelete && file_exists('../' . $oldImageToDelete)) @unlink('../' . $oldImageToDelete);
             if ($oldQrToDelete && file_exists('../' . $oldQrToDelete)) @unlink('../' . $oldQrToDelete);
@@ -660,11 +724,14 @@ include 'loader.php';
                                 <div class="col-md-6 mb-3">
                                     <label for="modal_university_id" class="form-label text-dark fw-semibold">Target University <span class="text-danger">*</span></label>
                                     <select name="university_id" id="modal_university_id" class="form-select" required>
-                                        <option value="all">All Universities</option>
+                                        <option value="all" <?= (($formValues['university_id'] ?? $active_prefix) === 'all') ? 'selected' : '' ?>>All Universities</option>
                                         <?php foreach ($adminPrefixFullNames as $key => $name): if ($key === 'all') continue; ?>
                                             <option value="<?= htmlspecialchars($key) ?>" <?= (($formValues['university_id'] ?? $active_prefix) === $key) ? 'selected' : '' ?>><?= htmlspecialchars($name) ?></option>
                                         <?php endforeach; ?>
                                     </select>
+                                    <div id="eventAllInstitutesNote" class="form-text fw-semibold <?= (($formValues['university_id'] ?? $active_prefix) === 'all') ? '' : 'd-none' ?>" style="color: #024283;">
+                                        <i class="fa-solid fa-circle-info me-1" aria-hidden="true"></i>Shown for all institutes
+                                    </div>
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label for="modal_event_type" class="form-label text-dark fw-semibold">Event Type</label>
@@ -787,7 +854,8 @@ include 'loader.php';
                                 </div>
                                 <div class="col-md-6 mb-3 d-flex align-items-center">
                                     <div class="form-check form-switch mt-4">
-                                        <input class="form-check-input" type="checkbox" name="publish_status" id="modal_publish_status" <?= (!isset($formValues['title']) || !empty($formValues['publish_status'])) ? 'checked' : '' ?>>
+                                        <input type="hidden" name="publish_status" value="0">
+                                        <input class="form-check-input" type="checkbox" name="publish_status" value="1" id="modal_publish_status" <?= (!isset($formValues['title']) || !empty($formValues['publish_status'])) ? 'checked' : '' ?>>
                                         <label class="form-check-label text-dark fw-semibold" for="modal_publish_status">Publish to public website</label>
                                     </div>
                                 </div>
@@ -826,6 +894,11 @@ include 'loader.php';
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 <script>
     document.addEventListener("DOMContentLoaded", function() {
+        const uniSelEl = document.getElementById('modal_university_id');
+        if (uniSelEl) {
+            uniSelEl.addEventListener('change', syncEventAllInstitutesNote);
+        }
+        syncEventAllInstitutesNote();
         flatpickr("#filter_date", {
             dateFormat: "Y-m-d",
             allowInput: true
@@ -936,12 +1009,24 @@ include 'loader.php';
         }
     }
 
+    function syncEventAllInstitutesNote() {
+        const sel = document.getElementById('modal_university_id');
+        const note = document.getElementById('eventAllInstitutesNote');
+        if (sel && note) {
+            note.classList.toggle('d-none', sel.value !== 'all');
+        }
+    }
+
     function populateEventFields(row, isDuplicate) {
         modalForm.reset();
         document.getElementById('modal_edit_id').value = isDuplicate ? '' : (row.id || '');
         document.getElementById('modal_title').value = isDuplicate ? ((row.title || 'Event') + ' (Copy)') : (row.title || '');
         document.getElementById('modal_description').value = row.description || '';
-        document.getElementById('modal_university_id').value = row.university_id || defaultActiveInstitute;
+        const rowUni = (row.university_id && String(row.university_id).trim() !== '')
+            ? String(row.university_id).trim().toLowerCase()
+            : (isDuplicate ? defaultActiveInstitute : 'all');
+        document.getElementById('modal_university_id').value = rowUni;
+        syncEventAllInstitutesNote();
         document.getElementById('modal_event_date').value = row.event_date || '';
         document.getElementById('modal_end_date').value = row.end_date || row.event_date || '';
         document.getElementById('modal_start_time').value = row.start_time || '';
@@ -975,6 +1060,7 @@ include 'loader.php';
         modalForm.reset();
         document.getElementById('modal_edit_id').value = '';
         document.getElementById('modal_university_id').value = defaultActiveInstitute;
+        syncEventAllInstitutesNote();
         const roStatus = document.getElementById('modal_status_readonly');
         if (roStatus) roStatus.textContent = 'Auto: Upcoming / Ongoing / Completed';
         setMediaPreview('existingBannerPreview', 'existingBannerImg', 'remove_image_cb', null);
