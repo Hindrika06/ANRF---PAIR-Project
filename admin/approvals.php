@@ -90,20 +90,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     } else {
                         if ($action === 'approve') {
                             // 1. If deferred query exists, execute it
+                            $deferredOk = true;
                             if (!empty($request['sql_query'])) {
                                 try {
                                     $sql = $request['sql_query'];
                                     $params = $request['sql_params'] ? json_decode($request['sql_params'], true) : [];
+                                    if (!is_array($params)) {
+                                        $params = [];
+                                    }
                                     $deferredStmt = $pdo->prepare($sql);
                                     $deferredStmt->execute($params);
-                                } catch (Exception $ex) {
-                                    // Ignore if record already inserted or query fails
+                                } catch (Throwable $ex) {
+                                    $deferredOk = false;
+                                    error_log('[ANRF-PAIR][Approvals] Deferred SQL failed for request #' . $request_id . ': ' . $ex->getMessage());
+                                    $error_msg = 'Failed to apply deferred changes for Request #' . $request_id . '. The request remains Pending.';
                                 }
                             }
-                            
-                            // 2. Mark KPI request and target table row as Approved
-                            approveKpiRequest($pdo, $request_id, $_SESSION['username']);
-                            $success_msg = 'Request #' . $request_id . ' approved and changes published successfully.';
+
+                            // 2. Mark KPI request and target table row as Approved ONLY if deferred SQL succeeded
+                            if ($deferredOk) {
+                                approveKpiRequest($pdo, $request_id, $_SESSION['username']);
+                                $success_msg = 'Request #' . $request_id . ' approved and changes published successfully.';
+                            }
                         } elseif ($action === 'reject') {
                             $reason = trim($_POST['rejection_reason'] ?? '');
                             if ($reason === '') {
