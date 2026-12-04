@@ -23,9 +23,9 @@ try {
         $stmt = $pdo->prepare("
             SELECT * FROM `homepage_banners`
             WHERE status = 'Active'
-              AND (institute_prefix = :prefix OR institute_prefix = 'all' OR institute_prefix = '' OR institute_prefix IS NULL)
-              AND (start_datetime IS NULL OR start_datetime <= :now1)
-              AND (end_datetime IS NULL OR end_datetime >= :now2)
+              AND LOWER(TRIM(COALESCE(institute_prefix, ''))) IN (:prefix, 'all', '')
+              AND (start_datetime IS NULL OR start_datetime = '0000-00-00 00:00:00' OR start_datetime <= :now1)
+              AND (end_datetime IS NULL OR end_datetime = '0000-00-00 00:00:00' OR end_datetime >= :now2)
             ORDER BY display_order ASC, start_datetime DESC, id DESC
         ");
         $stmt->execute([':prefix' => $reqPrefix, ':now1' => $nowStr, ':now2' => $nowStr]);
@@ -33,8 +33,8 @@ try {
         $stmt = $pdo->prepare("
             SELECT * FROM `homepage_banners`
             WHERE status = 'Active'
-              AND (start_datetime IS NULL OR start_datetime <= :now1)
-              AND (end_datetime IS NULL OR end_datetime >= :now2)
+              AND (start_datetime IS NULL OR start_datetime = '0000-00-00 00:00:00' OR start_datetime <= :now1)
+              AND (end_datetime IS NULL OR end_datetime = '0000-00-00 00:00:00' OR end_datetime >= :now2)
             ORDER BY display_order ASC, start_datetime DESC, id DESC
         ");
         $stmt->execute([':now1' => $nowStr, ':now2' => $nowStr]);
@@ -44,15 +44,23 @@ try {
     if (!empty($banners)) {
         $activeSlides = [];
         foreach ($banners as $b) {
+            $imgPath = trim((string)($b['image_path'] ?? ''));
+            if ($imgPath === '') {
+                continue;
+            }
+            $isRemote = preg_match('#^https?://#i', $imgPath) === 1;
+            if (!$isRemote && !is_file(__DIR__ . '/' . ltrim($imgPath, '/'))) {
+                continue;
+            }
             $titleText = !empty($b['title']) ? $b['title'] : (!empty($b['caption']) ? $b['caption'] : 'ANRF PAIR Event Poster');
             $activeSlides[] = [
-                'src' => $b['image_path'],
-                'alt' => !empty($b['title']) ? $b['title'] : 'ANRF PAIR Event Poster',
+                'src' => $imgPath,
+                'alt' => $titleText,
                 'caption' => '',
                 'is_poster' => true
             ];
         }
-        $sliderImages = array_merge($activeSlides, $defaultSlide);
+        $sliderImages = !empty($activeSlides) ? $activeSlides : $defaultSlide;
     } else {
         $sliderImages = $defaultSlide;
     }
@@ -73,7 +81,7 @@ try {
                     <img src="<?= htmlspecialchars($slide['src']) ?>"
                          data-at2x="<?= htmlspecialchars($slide['src']) ?>"
                          alt="<?= htmlspecialchars($slide['alt']) ?>"
-                         <?= $idx === 0 ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"' ?>
+                         loading="eager"<?= $idx === 0 ? ' fetchpriority="high"' : '' ?>
                          decoding="async">
 
                     <?php if (!empty($slide['caption'])): ?>
@@ -116,15 +124,18 @@ try {
 
 <!-- HORIZONTAL SLIDER SCRIPT -->
 <script>
-    const sliderTrack = document.getElementById("slider-track");
-    const slides = document.querySelectorAll(".slide");
-    const indicators = document.querySelectorAll(".indicator");
-    const next = document.querySelector(".next");
-    const prev = document.querySelector(".prev");
-    const sliderContainer = document.querySelector(".main-slider");
-    let index = 0;
-    let autoplayTimer = null;
-    const intervalTime = 5000; // 5 seconds
+    (function () {
+        const sliderRoot = document.getElementById("homepage-slider");
+        if (!sliderRoot) return;
+        const sliderTrack = sliderRoot.querySelector("#slider-track");
+        const slides = sliderRoot.querySelectorAll(".slide");
+        const indicators = sliderRoot.querySelectorAll(".indicator");
+        const next = sliderRoot.querySelector(".slider-btn.next");
+        const prev = sliderRoot.querySelector(".slider-btn.prev");
+        const sliderContainer = sliderRoot.querySelector(".main-slider");
+        let index = 0;
+        let autoplayTimer = null;
+        const intervalTime = 5000; // 5 seconds
 
     function showSlide(i) {
         if (!slides || slides.length === 0) return;
@@ -230,13 +241,29 @@ try {
         }
     };
 
-    // Fail-safe: if preloader is not present, start autoplay immediately
+    // Fail-safe: ensure autoplay starts once preloader is absent or window finishes loading
+    function ensureAutoplayStarted() {
+        if (slides.length > 1 && !document.getElementById("preloader") && !autoplayTimer) {
+            startAutoplay();
+        }
+    }
+
     document.addEventListener("DOMContentLoaded", () => {
-        if (!document.getElementById("preloader")) {
-            if (slides.length > 1) {
-                startAutoplay();
-            }
+        ensureAutoplayStarted();
+    });
+
+    window.addEventListener("load", () => {
+        ensureAutoplayStarted();
+    });
+
+    document.addEventListener("visibilitychange", () => {
+        if (slides.length <= 1) return;
+        if (document.hidden) {
+            stopAutoplay();
+        } else if (!document.getElementById("preloader")) {
+            startAutoplay();
         }
     });
+    })();
 </script>
 </body>

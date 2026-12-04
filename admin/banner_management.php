@@ -717,8 +717,10 @@ try {
 
                                     $stateLabel = '';
                                     $stateBadgeClass = '';
+                                    $stateDisplay = '';
                                     if ($b['status'] === 'Inactive') {
                                         $stateLabel = 'Inactive';
+                                        $stateDisplay = 'Inactive';
                                         $stateBadgeClass = 'inactive-badge';
                                     } else {
                                         $startTS = !empty($b['start_datetime']) ? strtotime($b['start_datetime']) : null;
@@ -727,12 +729,15 @@ try {
 
                                         if ($endTS && $endTS < $nowTS) {
                                             $stateLabel = 'Expired';
+                                            $stateDisplay = 'Expired on ' . date('d M Y', $endTS);
                                             $stateBadgeClass = 'expired-badge';
                                         } elseif ($startTS && $startTS > $nowTS) {
                                             $stateLabel = 'Scheduled';
+                                            $stateDisplay = 'Scheduled';
                                             $stateBadgeClass = 'upcoming-badge';
                                         } else {
                                             $stateLabel = 'Active';
+                                            $stateDisplay = 'Active';
                                             $stateBadgeClass = 'live-badge';
                                         }
                                     }
@@ -776,7 +781,7 @@ try {
                                     </td>
                                     <td data-label="State">
                                         <div class="status-badge-container <?= $stateBadgeClass ?>">
-                                            <?= $stateLabel ?>
+                                            <?= htmlspecialchars($stateDisplay) ?>
                                         </div>
                                     </td>
                                     <td data-label="Order" class="text-center">
@@ -1058,21 +1063,6 @@ try {
         } else if (typeof jQuery !== 'undefined') {
             $('#slideModal').modal('show');
         }
-    }
-
-    function reuseBanner(slide) {
-        openEditModal(slide);
-        var startEl = document.getElementById('start_datetime');
-        var endEl = document.getElementById('end_datetime');
-        var statusEl = document.getElementById('status');
-        var modalTitle = document.getElementById('modalTitle');
-        var adv = document.getElementById('bannerAdvancedSection');
-        if (startEl) startEl.value = '';
-        if (endEl) endEl.value = '';
-        if (statusEl) statusEl.value = 'Active';
-        if (modalTitle) modalTitle.innerText = 'Reuse Expired Banner (ID: #' + slide.id + ')';
-        if (adv) adv.open = true;
-        updateLivePreview();
     }
 
     function openEditModal(slide) {
