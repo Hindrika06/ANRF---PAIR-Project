@@ -9,17 +9,18 @@ $checks = [
 ];
 
 try {
+    $tblStmt = $pdo->prepare("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?");
+    $colStmt = $pdo->prepare("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?");
+
     foreach ($checks as $c) {
-        $tblStmt = $pdo->prepare("SHOW TABLES LIKE ?");
         $tblStmt->execute([$c['table']]);
-        if (!$tblStmt->fetch()) {
+        if ((int)$tblStmt->fetchColumn() === 0) {
             echo "SKIPPED {$c['table']}.{$c['col']}: table `{$c['table']}` does not exist.\n";
             continue;
         }
 
-        $colStmt = $pdo->prepare("SHOW COLUMNS FROM `{$c['table']}` LIKE ?");
-        $colStmt->execute([$c['col']]);
-        if (!$colStmt->fetch()) {
+        $colStmt->execute([$c['table'], $c['col']]);
+        if ((int)$colStmt->fetchColumn() === 0) {
             $pdo->exec($c['sql']);
             echo "ADDED {$c['table']}.{$c['col']}.\n";
         } else {
