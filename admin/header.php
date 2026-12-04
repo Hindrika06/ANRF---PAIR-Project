@@ -46,12 +46,42 @@ $__activeInstContext = getActiveInstituteContext();
            Edit:  #ffca28 (Yellow)
            Delete:#bc2121 (Red)
         ═══════════════════════════════════════════════════════ */
-        /* Override DLabnav template primary hue with website sapphire (#024283) */
+        /* Override DLabnav template primary/secondary/info hues with website palette (sapphire + slate) */
         :root {
             --primary: #024283;
             --bs-primary: #024283;
+            --bs-primary-rgb: 2, 66, 131;
             --bs-link-color: #024283;
+            --bs-link-color-rgb: 2, 66, 131;
+            --bs-link-hover-color: #064380;
+            --bs-link-hover-color-rgb: 6, 67, 128;
+            --primary-hover: #064380;
+            --primary-dark: #0b2e5c;
+            --primary-light: #dbeafe;
+            --bs-primary-text-emphasis: #024283;
+            --bs-primary-bg-subtle: #dbeafe;
+            --bs-primary-border-subtle: #bfdbfe;
+            --secondary: #64748b;
+            --bs-secondary: #64748b;
+            --bs-secondary-rgb: 100, 116, 139;
+            --secondary-light: #f1f5f9;
+            --bs-secondary-text-emphasis: #1e293b;
+            --bs-secondary-bg-subtle: #f1f5f9;
+            --bs-secondary-border-subtle: #cbd5e1;
+            --bs-info: #0369a1;
+            --bs-info-rgb: 3, 105, 161;
+            --bs-info-text-emphasis: #024283;
+            --bs-info-bg-subtle: #dbeafe;
+            --bs-info-border-subtle: #bfdbfe;
+            --rgba-primary-1: rgba(2, 66, 131, 0.12);
+            --rgba-primary-2: rgba(2, 66, 131, 0.2);
+            --rgba-primary-3: rgba(2, 66, 131, 0.25);
+            --rgba-primary-4: rgba(2, 66, 131, 0.4);
+            --rgba-secondary-1: rgba(15, 23, 42, 0.1);
+            --body-bg: #f8fafc;
+            --tryal-gradient: linear-gradient(212.43deg, #024283 19.43%, #0856a4 87.63%);
         }
+        body { background-color: #f8fafc; }
         body .bg-primary { background-color: #024283 !important; }
         body .btn-primary { background-color: #024283 !important; border-color: #024283 !important; color: #ffffff !important; }
         body .btn-primary:hover,
@@ -61,6 +91,21 @@ $__activeInstContext = getActiveInstituteContext();
         body .btn-outline-primary { color: #024283 !important; border-color: #024283 !important; }
         body .btn-outline-primary:hover,
         body .btn-outline-primary:focus { background-color: #024283 !important; border-color: #024283 !important; color: #ffffff !important; }
+
+        body .bg-secondary { background-color: #64748b !important; color: #ffffff !important; }
+        body .text-secondary { color: #64748b !important; }
+        body .border-secondary { border-color: #cbd5e1 !important; }
+        body .btn-secondary { background-color: #64748b !important; border-color: #64748b !important; color: #ffffff !important; }
+        body .btn-secondary:hover,
+        body .btn-secondary:focus { background-color: #475569 !important; border-color: #475569 !important; color: #ffffff !important; }
+        body .btn-outline-secondary { color: #475569 !important; border-color: #cbd5e1 !important; }
+        body .btn-outline-secondary:hover,
+        body .btn-outline-secondary:focus { background-color: #f1f5f9 !important; border-color: #94a3b8 !important; color: #0f172a !important; }
+
+        body .alert-info { background-color: #dbeafe !important; border-color: #bfdbfe !important; color: #024283 !important; }
+        body .text-info { color: #0369a1 !important; }
+        body .bg-info { background-color: #0369a1 !important; color: #ffffff !important; }
+        body .border-info { border-color: #bfdbfe !important; }
 
         body .btn-info,
         body .btn-info.btn-xs,
