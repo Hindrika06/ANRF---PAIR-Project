@@ -102,8 +102,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
         $stmt = $pdo->prepare("DELETE FROM `homepage_banners` WHERE id = :id");
         $stmt->execute([':id' => $deleteId]);
 
-        if (!empty($row['image_path']) && file_exists('../' . $row['image_path'])) {
-            @unlink('../' . $row['image_path']);
+        if (!empty($row['image_path'])) {
+            $relBanner = ltrim(str_replace('\\', '/', (string)$row['image_path']), '/');
+            if (strpos($relBanner, 'uploads/slider/') === 0 && file_exists('../' . $relBanner)) {
+                $refStmt = $pdo->prepare("SELECT COUNT(*) FROM `homepage_banners` WHERE image_path = :p");
+                $refStmt->execute([':p' => $row['image_path']]);
+                if ((int)$refStmt->fetchColumn() === 0) {
+                    @unlink('../' . $relBanner);
+                }
+            }
         }
         $bTitle = $row['title'] ?: ($row['caption'] ?: ('Banner #' . $deleteId));
         setFlash('success', "Homepage banner \"{$bTitle}\" deleted.");
@@ -369,9 +376,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] 
                 ]);
             }
 
-            // Safe image cleanup: Only delete old image AFTER database update has fully succeeded
-            if (!empty($oldImageToDelete) && file_exists('../' . $oldImageToDelete)) {
-                @unlink('../' . $oldImageToDelete);
+            // Safe image cleanup: Only delete old image AFTER database update has fully succeeded,
+            // only within uploads/slider/, and only if no other banner row still references it
+            if (!empty($oldImageToDelete)) {
+                $relOldBanner = ltrim(str_replace('\\', '/', (string)$oldImageToDelete), '/');
+                if (strpos($relOldBanner, 'uploads/slider/') === 0 && file_exists('../' . $relOldBanner)) {
+                    $refStmt = $pdo->prepare("SELECT COUNT(*) FROM `homepage_banners` WHERE image_path = :p");
+                    $refStmt->execute([':p' => $oldImageToDelete]);
+                    if ((int)$refStmt->fetchColumn() === 0) {
+                        @unlink('../' . $relOldBanner);
+                    }
+                }
             }
 
             setFlash('success', "Homepage banner \"{$title}\" updated.");

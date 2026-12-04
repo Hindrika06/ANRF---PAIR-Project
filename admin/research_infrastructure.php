@@ -63,16 +63,19 @@ if (isset($_GET['action']) && $_GET['action'] === 'delete' && isset($_GET['id'])
             $error = 'Only Super Admins can delete research areas.';
         } else {
             try {
-                // Delete image
                 $stmt = $pdo->prepare("SELECT image_path FROM `research_areas` WHERE id = ?");
                 $stmt->execute([$id]);
                 $row = $stmt->fetch();
-                if ($row && !empty($row['image_path']) && file_exists('../' . $row['image_path'])) {
-                    @unlink('../' . $row['image_path']);
-                }
 
                 $stmt = $pdo->prepare("DELETE FROM `research_areas` WHERE id = ?");
                 $stmt->execute([$id]);
+
+                if ($row && !empty($row['image_path'])) {
+                    $relImg = ltrim(str_replace('\\', '/', (string)$row['image_path']), '/');
+                    if (strpos($relImg, 'uploads/research/') === 0 && file_exists('../' . $relImg)) {
+                        @unlink('../' . $relImg);
+                    }
+                }
                 adminRedirect(['tab' => 'research', 'success_msg' => 'deleted']);
             } catch (PDOException $e) {
                 $error = 'Failed to delete research area: ' . $e->getMessage();
@@ -84,16 +87,19 @@ if (isset($_GET['action']) && $_GET['action'] === 'delete' && isset($_GET['id'])
             $error = 'You are not allowed to delete facilities for this institute.';
         } else {
             try {
-                // Delete image
                 $stmt = $pdo->prepare("SELECT image_path FROM `infrastructure_facilities` WHERE id = ?");
                 $stmt->execute([$id]);
                 $row = $stmt->fetch();
-                if ($row && !empty($row['image_path']) && file_exists('../' . $row['image_path'])) {
-                    @unlink('../' . $row['image_path']);
-                }
 
                 $stmt = $pdo->prepare("DELETE FROM `infrastructure_facilities` WHERE id = ?");
                 $stmt->execute([$id]);
+
+                if ($row && !empty($row['image_path'])) {
+                    $relImg = ltrim(str_replace('\\', '/', (string)$row['image_path']), '/');
+                    if (strpos($relImg, 'uploads/infrastructure/') === 0 && file_exists('../' . $relImg)) {
+                        @unlink('../' . $relImg);
+                    }
+                }
                 adminRedirect(['tab' => 'infrastructure', 'success_msg' => 'deleted']);
             } catch (PDOException $e) {
                 $error = 'Failed to delete facility: ' . $e->getMessage();
@@ -123,12 +129,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (empty($title) || empty($description)) {
             $error = 'Title and Description are required.';
         } else {
+            $newUploadedResFull = null;
             try {
                 $uploadDir = '../uploads/research/';
                 if (!is_dir($uploadDir)) {
                     mkdir($uploadDir, 0755, true);
                 }
                 $imagePath = null;
+                $oldImgToDelete = null;
 
                 if (!empty($_FILES['image']['name'])) {
                     $f = $_FILES['image'];
@@ -136,14 +144,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $ext = strtolower(pathinfo($f['name'], PATHINFO_EXTENSION));
                         if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'])) {
                             $destFileName = uniqid('res_', true) . '.' . $ext;
-                            if (move_uploaded_file($f['tmp_name'], $uploadDir . $destFileName)) {
+                            $destFullPath = $uploadDir . $destFileName;
+                            if (move_uploaded_file($f['tmp_name'], $destFullPath)) {
                                 $imagePath = 'uploads/research/' . $destFileName;
+                                $newUploadedResFull = $destFullPath;
                                 if ($edit_id) {
                                     $stmt = $pdo->prepare("SELECT image_path FROM `research_areas` WHERE id = ?");
                                     $stmt->execute([$edit_id]);
                                     $oldImg = $stmt->fetchColumn();
-                                    if ($oldImg && file_exists('../' . $oldImg)) {
-                                        @unlink('../' . $oldImg);
+                                    if ($oldImg && $oldImg !== $imagePath) {
+                                        $oldImgToDelete = $oldImg;
                                     }
                                 }
                             }
@@ -159,12 +169,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $stmt = $pdo->prepare("UPDATE `research_areas` SET title = :title, description = :description, display_order = :display_order, status = :status WHERE id = :id");
                         $stmt->execute([':title' => $title, ':description' => $description, ':display_order' => $display_order, ':status' => $status, ':id' => $edit_id]);
                     }
+                    if (!empty($oldImgToDelete)) {
+                        $relOldImg = ltrim(str_replace('\\', '/', (string)$oldImgToDelete), '/');
+                        if (strpos($relOldImg, 'uploads/research/') === 0 && file_exists('../' . $relOldImg)) {
+                            @unlink('../' . $relOldImg);
+                        }
+                    }
                 } else {
                     $stmt = $pdo->prepare("INSERT INTO `research_areas` (title, description, image_path, display_order, status) VALUES (:title, :description, :image_path, :display_order, :status)");
                     $stmt->execute([':title' => $title, ':description' => $description, ':image_path' => $imagePath, ':display_order' => $display_order, ':status' => $status]);
                 }
                 adminRedirect(['tab' => 'research', 'success_msg' => 'saved']);
             } catch (PDOException $e) {
+                if (!empty($newUploadedResFull) && file_exists($newUploadedResFull)) {
+                    @unlink($newUploadedResFull);
+                }
                 $error = 'Database error: ' . $e->getMessage();
             }
         }
@@ -178,12 +197,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (empty($name) || empty($description)) {
             $error = 'Name and Description are required.';
         } else {
+            $newUploadedFacFull = null;
             try {
                 $uploadDir = '../uploads/infrastructure/';
                 if (!is_dir($uploadDir)) {
                     mkdir($uploadDir, 0755, true);
                 }
                 $imagePath = null;
+                $oldImgToDelete = null;
 
                 if (!empty($_FILES['image']['name'])) {
                     $f = $_FILES['image'];
@@ -191,14 +212,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $ext = strtolower(pathinfo($f['name'], PATHINFO_EXTENSION));
                         if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'])) {
                             $destFileName = uniqid('infra_', true) . '.' . $ext;
-                            if (move_uploaded_file($f['tmp_name'], $uploadDir . $destFileName)) {
+                            $destFullPath = $uploadDir . $destFileName;
+                            if (move_uploaded_file($f['tmp_name'], $destFullPath)) {
                                 $imagePath = 'uploads/infrastructure/' . $destFileName;
+                                $newUploadedFacFull = $destFullPath;
                                 if ($edit_id) {
                                     $stmt = $pdo->prepare("SELECT image_path FROM `infrastructure_facilities` WHERE id = ?");
                                     $stmt->execute([$edit_id]);
                                     $oldImg = $stmt->fetchColumn();
-                                    if ($oldImg && file_exists('../' . $oldImg)) {
-                                        @unlink('../' . $oldImg);
+                                    if ($oldImg && $oldImg !== $imagePath) {
+                                        $oldImgToDelete = $oldImg;
                                     }
                                 }
                             }
@@ -218,6 +241,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $stmt = $pdo->prepare("UPDATE `infrastructure_facilities` SET name = :name, description = :description, equipment_details = :equipment_details, display_order = :display_order, status = :status, approval_status = :approval_status WHERE id = :id");
                         $params = [':name' => $name, ':description' => $description, ':equipment_details' => $equipment_details, ':display_order' => $display_order, ':status' => $status, ':approval_status' => $approvalStatus, ':id' => $edit_id];
                         $stmt->execute($params);
+                    }
+                    if (!empty($oldImgToDelete)) {
+                        $relOldImg = ltrim(str_replace('\\', '/', (string)$oldImgToDelete), '/');
+                        if (strpos($relOldImg, 'uploads/infrastructure/') === 0 && file_exists('../' . $relOldImg)) {
+                            @unlink('../' . $relOldImg);
+                        }
                     }
 
                     if (!$is_super) {
@@ -240,6 +269,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 }
             } catch (PDOException $e) {
+                if (!empty($newUploadedFacFull) && file_exists($newUploadedFacFull)) {
+                    @unlink($newUploadedFacFull);
+                }
                 $error = 'Database error: ' . $e->getMessage();
             }
         }

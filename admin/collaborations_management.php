@@ -47,16 +47,23 @@ if (isset($_GET['action']) && $_GET['action'] === 'delete' && isset($_GET['id'])
         $error = 'You are not allowed to delete collaborations for this institute.';
     } else {
         try {
-            // Delete logo file first
             $stmt = $pdo->prepare("SELECT logo_path FROM `collaborations` WHERE id = :id");
             $stmt->execute([':id' => (int)$_GET['id']]);
             $row = $stmt->fetch();
-            if ($row && !empty($row['logo_path']) && file_exists('../' . $row['logo_path'])) {
-                @unlink('../' . $row['logo_path']);
-            }
 
             $stmt = $pdo->prepare("DELETE FROM `collaborations` WHERE id = :id");
             $stmt->execute([':id' => (int)$_GET['id']]);
+
+            if ($row && !empty($row['logo_path'])) {
+                $relLogo = ltrim(str_replace('\\', '/', (string)$row['logo_path']), '/');
+                if (strpos($relLogo, 'uploads/collaborations/') === 0 && file_exists('../' . $relLogo)) {
+                    $chkStmt = $pdo->prepare("SELECT COUNT(*) FROM `collaborations` WHERE logo_path = :p");
+                    $chkStmt->execute([':p' => $row['logo_path']]);
+                    if ((int)$chkStmt->fetchColumn() === 0) {
+                        @unlink('../' . $relLogo);
+                    }
+                }
+            }
             adminRedirect(['success_msg' => 'deleted']);
         } catch (PDOException $e) {
             $error = 'Failed to delete collaboration: ' . $e->getMessage();
@@ -100,6 +107,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
             $logoPath = null;
+            $newUploadedLogoFull = null;
+            $oldLogoToDelete = null;
 
             // Handle Logo File Upload
             if (!empty($_FILES['logo']['name'])) {
@@ -135,15 +144,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new RuntimeException("Could not save the uploaded logo file to: $destFullPath");
                 }
                 $logoPath = 'uploads/collaborations/' . $destFileName;
+                $newUploadedLogoFull = $destFullPath;
                 error_log("[Collaborations POST] Uploaded logo saved to: $logoPath");
 
-                // Delete old logo file if editing
+                // Queue old logo file for deletion ONLY after DB update succeeds
                 if ($edit_id) {
                     $stmt = $pdo->prepare("SELECT logo_path FROM `collaborations` WHERE id = :id");
                     $stmt->execute([':id' => $edit_id]);
                     $oldRow = $stmt->fetch();
-                    if ($oldRow && !empty($oldRow['logo_path']) && file_exists('../' . $oldRow['logo_path'])) {
-                        @unlink('../' . $oldRow['logo_path']);
+                    if ($oldRow && !empty($oldRow['logo_path']) && $oldRow['logo_path'] !== $logoPath) {
+                        $oldLogoToDelete = $oldRow['logo_path'];
                     }
                 }
             }
@@ -182,6 +192,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $stmt->execute($params);
                 }
 
+                if (!empty($oldLogoToDelete)) {
+                    $relOldLogo = ltrim(str_replace('\\', '/', (string)$oldLogoToDelete), '/');
+                    if (strpos($relOldLogo, 'uploads/collaborations/') === 0 && file_exists('../' . $relOldLogo)) {
+                        $chkStmt = $pdo->prepare("SELECT COUNT(*) FROM `collaborations` WHERE logo_path = :p");
+                        $chkStmt->execute([':p' => $oldLogoToDelete]);
+                        if ((int)$chkStmt->fetchColumn() === 0) {
+                            @unlink('../' . $relOldLogo);
+                        }
+                    }
+                }
+
                 if (!$is_super) {
                     submitKpiApprovalRequest($pdo, 'Collaborations', 'collaborations', $prefix, $edit_id, 'UPDATE', $params);
                     adminRedirect(['success_msg' => 'submitted']);
@@ -217,9 +238,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
         } catch (PDOException $e) {
+            if (!empty($newUploadedLogoFull) && file_exists($newUploadedLogoFull)) {
+                @unlink($newUploadedLogoFull);
+            }
             $error = "Database Error: " . $e->getMessage();
             error_log("[Collaborations PDOException] " . $e->getMessage());
         } catch (Exception $e) {
+            if (!empty($newUploadedLogoFull) && file_exists($newUploadedLogoFull)) {
+                @unlink($newUploadedLogoFull);
+            }
             $error = $e->getMessage();
             error_log("[Collaborations Exception] " . $e->getMessage());
         }

@@ -98,10 +98,33 @@ function processAlbumPhotoUploads(PDO $pdo, int $targetAlbumId, array $filesArra
     return [$uploadedCount, $skippedReasons];
 }
 
+/**
+ * Only unlink uploaded gallery photos automatically; legacy /gallery/ files require explicit confirmation
+ * and are never unlinked if another DB photo row still references them.
+ */
+function deleteGalleryPhotoFileIfConfirmed(PDO $pdo, string $rawPath, bool $confirmLegacyDelete): void
+{
+    $rel = ltrim(str_replace('\\', '/', trim($rawPath)), '/');
+    if ($rel === '' || strpos($rel, '../') === 0 || !file_exists('../' . $rel)) {
+        return;
+    }
+    $isUploadFile = (strpos($rel, 'uploads/gallery/') === 0);
+    $isLegacyFile = (strpos($rel, 'gallery/') === 0);
+    if (!$isUploadFile && !($isLegacyFile && $confirmLegacyDelete)) {
+        return;
+    }
+    $chkStmt = $pdo->prepare("SELECT COUNT(*) FROM `gallery_photos` WHERE photo_path = ?");
+    $chkStmt->execute([$rawPath]);
+    if ((int)$chkStmt->fetchColumn() === 0) {
+        @unlink('../' . $rel);
+    }
+}
+
 // 1. HANDLE ALBUM DELETE ACTION (POST ONLY)
 if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'delete_album') {
     try {
         $del_id = filter_var($_POST['delete_id'] ?? null, FILTER_VALIDATE_INT);
+        $confirmLegacyDelete = (($_POST['confirm_legacy_delete'] ?? '') === '1');
         if (!$del_id || $del_id <= 0) {
             $error = 'Invalid album selected for deletion.';
         } else {
@@ -122,8 +145,8 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['a
                 $stmt->execute([$del_id]);
 
                 foreach ($photosToRemove as $ph) {
-                    if (!empty($ph['photo_path']) && file_exists('../' . $ph['photo_path'])) {
-                        @unlink('../' . $ph['photo_path']);
+                    if (!empty($ph['photo_path'])) {
+                        deleteGalleryPhotoFileIfConfirmed($pdo, (string)$ph['photo_path'], $confirmLegacyDelete);
                     }
                 }
                 $cnt = count($photosToRemove);
@@ -141,6 +164,7 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['a
 if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'delete_photo') {
     try {
         $del_photo_id = filter_var($_POST['delete_id'] ?? $_POST['photo_id'] ?? null, FILTER_VALIDATE_INT);
+        $confirmLegacyDelete = (($_POST['confirm_legacy_delete'] ?? '') === '1');
         if (!$del_photo_id || $del_photo_id <= 0) {
             $error = 'Invalid photo selected for deletion.';
         } else {
@@ -158,8 +182,8 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['a
                     $pdo->prepare("UPDATE `gallery_albums` SET cover_photo_id = NULL WHERE id = ?")->execute([$photoRow['album_id']]);
                 }
                 $pdo->prepare("DELETE FROM `gallery_photos` WHERE id = ?")->execute([$del_photo_id]);
-                if (!empty($photoRow['photo_path']) && file_exists('../' . $photoRow['photo_path'])) {
-                    @unlink('../' . $photoRow['photo_path']);
+                if (!empty($photoRow['photo_path'])) {
+                    deleteGalleryPhotoFileIfConfirmed($pdo, (string)$photoRow['photo_path'], $confirmLegacyDelete);
                 }
                 setFlash('success', 'Photo deleted from album.');
                 adminRedirect(['album_id' => $photoRow['album_id']]);
@@ -174,6 +198,7 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['a
 if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'delete_photos_bulk') {
     try {
         $rawIds = $_POST['photo_ids'] ?? [];
+        $confirmLegacyDelete = (($_POST['confirm_legacy_delete'] ?? '') === '1');
         if (is_string($rawIds)) {
             $rawIds = array_filter(explode(',', $rawIds));
         }
@@ -206,8 +231,8 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['a
                 $delPlaceholders = implode(',', array_fill(0, count($deletedIds), '?'));
                 $pdo->prepare("DELETE FROM `gallery_photos` WHERE album_id = ? AND id IN ($delPlaceholders)")->execute(array_merge([$album_id], $deletedIds));
                 foreach ($rows as $r) {
-                    if (!empty($r['photo_path']) && file_exists('../' . $r['photo_path'])) {
-                        @unlink('../' . $r['photo_path']);
+                    if (!empty($r['photo_path'])) {
+                        deleteGalleryPhotoFileIfConfirmed($pdo, (string)$r['photo_path'], $confirmLegacyDelete);
                     }
                 }
                 setFlash('success', count($deletedIds) . ' selected photo(s) deleted.');
@@ -591,7 +616,18 @@ function buildSafePhotoSrc(?string $rawPath): array {
                             </p>
                         </div>
                         <div class="pages-row-actions">
-                            <?php $activeAlbJson = htmlspecialchars(json_encode($activeAlbum, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP), ENT_QUOTES, 'UTF-8'); ?>
+                            <?php
+                            $activeAlbJson = htmlspecialchars(json_encode($activeAlbum, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP), ENT_QUOTES, 'UTF-8');
+                            $activeLegacyCount = 0;
+                            foreach ($photos as $pChk) {
+                                if (strpos(ltrim(str_replace('\\', '/', (string)($pChk['photo_path'] ?? '')), '/'), 'gallery/') === 0) {
+                                    $activeLegacyCount++;
+                                }
+                            }
+                            $activeDeleteMsg = $activeLegacyCount > 0
+                                ? "Delete album \"{$activeAlbum['album_name']}\" and its " . count($photos) . " photo(s) from the database? Check the box below only if you also want to delete original legacy files in /gallery/."
+                                : "Delete album \"{$activeAlbum['album_name']}\" and its " . count($photos) . " photo(s)? This cannot be undone.";
+                            ?>
                             <button type="button" class="btn btn-sm btn-warning" onclick="openEditAlbumModal(<?= $activeAlbJson ?>)">
                                 <i class="fa-solid fa-pencil me-1" aria-hidden="true"></i> Edit Album
                             </button>
@@ -599,7 +635,8 @@ function buildSafePhotoSrc(?string $rawPath): array {
                                     data-id="<?= (int)$activeAlbum['id'] ?>"
                                     data-action-name="delete_album"
                                     data-item-name="<?= htmlspecialchars($activeAlbum['album_name']) ?>"
-                                    data-delete-message="Delete album &quot;<?= htmlspecialchars($activeAlbum['album_name']) ?>&quot; and its <?= count($photos) ?> photo(s)? This cannot be undone."
+                                    data-delete-message="<?= htmlspecialchars($activeDeleteMsg, ENT_QUOTES, 'UTF-8') ?>"
+                                    data-has-legacy="<?= $activeLegacyCount > 0 ? '1' : '0' ?>"
                                     data-form-action="<?= htmlspecialchars(buildNavUrl('gallery_albums_management.php')) ?>">
                                 <i class="fa-solid fa-trash me-1" aria-hidden="true"></i> Delete Album
                             </button>
@@ -708,10 +745,12 @@ function buildSafePhotoSrc(?string $rawPath): array {
                                                     <span class="small text-primary fw-semibold">Cover Photo</span>
                                                 <?php endif; ?>
 
+                                                <?php $isLegacyPhoto = (strpos(ltrim(str_replace('\\', '/', (string)($p['photo_path'] ?? '')), '/'), 'gallery/') === 0); ?>
                                                 <button type="button" class="btn btn-action-icon btn-action-delete js-pages-delete"
                                                         data-id="<?= $pId ?>"
                                                         data-action-name="delete_photo"
                                                         data-item-name="<?= htmlspecialchars($p['caption'] ?: 'this photo') ?>"
+                                                        data-has-legacy="<?= $isLegacyPhoto ? '1' : '0' ?>"
                                                         data-form-action="<?= htmlspecialchars(buildNavUrl('gallery_albums_management.php?album_id=' . $album_id)) ?>"
                                                         data-bs-toggle="tooltip" title="Delete photo" aria-label="Delete photo">
                                                     <i class="fa-solid fa-trash" aria-hidden="true"></i>
@@ -794,7 +833,7 @@ function buildSafePhotoSrc(?string $rawPath): array {
                                 $alJson = htmlspecialchars(json_encode($al, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP), ENT_QUOTES, 'UTF-8');
                                 [$coverSrc, $coverExists] = buildSafePhotoSrc($al['cover_photo_path'] ?? '');
                                 $deleteMsg = $alLegacyCount > 0
-                                    ? "Delete album \"{$al['album_name']}\" and its {$alCount} photo(s)? This also deletes the original photo files in /gallery/. This cannot be undone."
+                                    ? "Delete album \"{$al['album_name']}\" and its {$alCount} photo(s) from the database? Check the box below only if you also want to delete original legacy files in /gallery/."
                                     : "Delete album \"{$al['album_name']}\" and its {$alCount} photo(s)? This cannot be undone.";
                             ?>
                                 <div class="album-card-item <?= $album_id === $alId ? 'is-active' : '' ?>"
@@ -843,6 +882,7 @@ function buildSafePhotoSrc(?string $rawPath): array {
                                                     data-action-name="delete_album"
                                                     data-item-name="<?= htmlspecialchars($al['album_name']) ?>"
                                                     data-delete-message="<?= htmlspecialchars($deleteMsg, ENT_QUOTES, 'UTF-8') ?>"
+                                                    data-has-legacy="<?= $alLegacyCount > 0 ? '1' : '0' ?>"
                                                     data-form-action="<?= htmlspecialchars(buildNavUrl('gallery_albums_management.php' . ($album_id ? '?album_id=' . $album_id : ''))) ?>"
                                                     data-bs-toggle="tooltip" title="Delete album" aria-label="Delete <?= htmlspecialchars($al['album_name']) ?>">
                                                 <i class="fa-solid fa-trash" aria-hidden="true"></i>
@@ -1158,6 +1198,7 @@ function buildSafePhotoSrc(?string $rawPath): array {
                     actionName: 'delete_photos_bulk',
                     idField: 'photo_ids',
                     id: ids.join(','),
+                    hasLegacy: <?= (!empty($activeLegacyCount) && $activeLegacyCount > 0) ? 'true' : 'false' ?>,
                     confirmText: 'Delete Photos'
                 });
             });

@@ -197,6 +197,8 @@
         var idInput = document.getElementById('sharedDeleteId');
         var instInput = document.getElementById('sharedDeleteInstitute');
         var extraInput = document.getElementById('sharedDeleteExtra');
+        var legacyWrap = document.getElementById('sharedDeleteLegacyWrap');
+        var legacyCb = document.getElementById('sharedDeleteLegacyCheckbox');
         var confirmBtn = document.getElementById('sharedDeleteConfirmBtn');
 
         if (titleEl) titleEl.textContent = options.title || 'Confirm Delete';
@@ -218,6 +220,16 @@
                 extraInput.disabled = false;
             } else {
                 extraInput.disabled = true;
+            }
+        }
+        if (legacyWrap && legacyCb) {
+            legacyCb.checked = false;
+            if (options.hasLegacy) {
+                legacyWrap.classList.remove('d-none');
+                legacyCb.disabled = false;
+            } else {
+                legacyWrap.classList.add('d-none');
+                legacyCb.disabled = true;
             }
         }
         if (confirmBtn) {
@@ -252,6 +264,7 @@
                 institute: btn.getAttribute('data-institute') || '',
                 extraName: btn.getAttribute('data-extra-name') || '',
                 extraValue: btn.getAttribute('data-extra-value') || '',
+                hasLegacy: btn.getAttribute('data-has-legacy') === '1',
                 confirmText: btn.getAttribute('data-confirm-text') || 'Delete'
             });
         });
