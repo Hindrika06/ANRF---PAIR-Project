@@ -1,6 +1,7 @@
 <?php
 require_once 'auth_check.php';
 require_once 'role_access.php';
+require_once 'includes/csrf.php';
 
 // Auth Guard: Only Super Admin / Hub Admin can manage event calendar
 if (!isSuperAdmin()) {
@@ -13,9 +14,7 @@ $user_prefix = $_SESSION['institute_prefix'];
 $active_prefix = resolveAdminPrefix($_GET['prefix'] ?? null);
 
 // Generate CSRF Token for Form Security
-if (empty($_SESSION['csrf_token'])) {
-    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-}
+ensureCsrfToken();
 
 // ── Database & logic ─────────────────────────────────────────────────────────
 require_once 'config/db.php';
@@ -27,29 +26,37 @@ $error   = '';
 // Always sync event statuses based on current date/time (IST)
 syncAllEventStatuses($pdo);
 
-// 1. HANDLE DELETE ACTION
-if (isset($_GET['action']) && $_GET['action'] === 'delete' && isset($_GET['id'])) {
-    $userCsrf = $_GET['csrf_token'] ?? '';
-    if (empty($userCsrf) || empty($_SESSION['csrf_token']) || !hash_equals($_SESSION['csrf_token'], $userCsrf)) {
-        $error = 'Security Error: Invalid or missing CSRF token.';
-    } elseif (!$is_super) {
-        $error = 'Only Super Admins are allowed to delete events.';
-    } else {
-        try {
-            // Fetch image path first to delete the file from the server
-            $stmt = $pdo->prepare("SELECT image FROM `events` WHERE id = :id");
-            $stmt->execute([':id' => (int)$_GET['id']]);
-            $row = $stmt->fetch();
-            if ($row && !empty($row['image']) && file_exists('../' . $row['image'])) {
-                @unlink('../' . $row['image']);
-            }
+// 1. HANDLE DELETE ACTION (POST ONLY with CSRF validation)
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'delete') {
+    try {
+        requireCsrfPost();
+        if (!$is_super) {
+            $error = 'Only Hub Admins are allowed to delete events.';
+        } else {
+            $deleteId = filter_var($_POST['delete_id'] ?? null, FILTER_VALIDATE_INT);
+            if (!$deleteId || $deleteId <= 0) {
+                $error = 'Invalid event selected for deletion.';
+            } else {
+                $stmt = $pdo->prepare("SELECT image, qr_code_image FROM `events` WHERE id = :id");
+                $stmt->execute([':id' => $deleteId]);
+                $row = $stmt->fetch();
 
-            $stmt = $pdo->prepare("DELETE FROM `events` WHERE id = :id");
-            $stmt->execute([':id' => (int)$_GET['id']]);
-            adminRedirect(['success_msg' => 'deleted']);
-        } catch (PDOException $e) {
-            $error = 'Failed to delete record: ' . $e->getMessage();
+                $stmt = $pdo->prepare("DELETE FROM `events` WHERE id = :id");
+                $stmt->execute([':id' => $deleteId]);
+
+                if ($row && !empty($row['image']) && file_exists('../' . $row['image'])) {
+                    @unlink('../' . $row['image']);
+                }
+                if ($row && !empty($row['qr_code_image']) && file_exists('../' . $row['qr_code_image'])) {
+                    @unlink('../' . $row['qr_code_image']);
+                }
+                adminRedirect(['success_msg' => 'deleted']);
+            }
         }
+    } catch (PDOException $e) {
+        $error = logAndFriendlyDbError($e, 'event_delete', 'Failed to delete the event. Please try again.');
+    } catch (RuntimeException $e) {
+        $error = $e->getMessage();
     }
 }
 
@@ -59,24 +66,24 @@ if (isset($_GET['success_msg'])) {
 }
 
 // 3. HANDLE FORM SUBMISSIONS (ADD OR UPDATE FROM MODALS)
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && (!isset($_POST['action']) || $_POST['action'] !== 'delete')) {
-    if (!$is_super) {
-        $error = 'Only Super Admins are allowed to edit or add events.';
-    } else {
-        $userCsrf = $_POST['csrf_token'] ?? '';
-        if (empty($userCsrf) || !hash_equals($_SESSION['csrf_token'], $userCsrf)) {
-            $error = 'Security Error: Invalid or missing CSRF token.';
-        } else {
-            $title                   = trim($_POST['title'] ?? '');
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !== 'delete') {
+    $newBannerPath = null;
+    $newQrPath = null;
+    try {
+        requireCsrfPost();
+        if (!$is_super) {
+            throw new RuntimeException('Only Hub Admins are allowed to edit or add events.');
+        }
+        $title                   = trim($_POST['title'] ?? '');
         $description             = trim($_POST['description'] ?? '');
-        $university_id           = trim($_POST['university_id'] ?? 'all');
-        $event_date              = $_POST['event_date'] ?? '';
-        $end_date                = !empty($_POST['end_date']) ? $_POST['end_date'] : $event_date;
-        $start_time              = $_POST['start_time'] ?? '';
-        $end_time                = $_POST['end_time'] ?? '';
+        $university_id           = trim($_POST['university_id'] ?? ($active_prefix ?: 'all'));
+        $event_date              = trim($_POST['event_date'] ?? '');
+        $end_date                = !empty($_POST['end_date']) ? trim($_POST['end_date']) : $event_date;
+        $start_time              = trim($_POST['start_time'] ?? '');
+        $end_time                = trim($_POST['end_time'] ?? '');
         $venue                   = trim($_POST['venue'] ?? '');
         $event_type              = trim($_POST['event_type'] ?? '');
-        $visibility              = $_POST['visibility'] ?? 'public';
+        $visibility              = in_array($_POST['visibility'] ?? 'public', ['public', 'university_only'], true) ? $_POST['visibility'] : 'public';
         $status                  = getEventStatus([
             'event_date' => $event_date,
             'end_date'   => $end_date,
@@ -85,172 +92,199 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && (!isset($_POST['action']) |
         ]);
         $publish_status          = isset($_POST['publish_status']) ? 1 : 0;
         $coordinator             = trim($_POST['coordinator'] ?? '');
-        $resource_person          = trim($_POST['resource_person'] ?? '');
-        $organizer                = trim($_POST['organizer'] ?? '');
-        $chief_patron             = trim($_POST['chief_patron'] ?? '');
-        $patrons                  = trim($_POST['patrons'] ?? '');
-        $convener                 = trim($_POST['convener'] ?? '');
-        $organising_committee     = trim($_POST['organising_committee'] ?? '');
-        $registration_guidelines  = trim($_POST['registration_guidelines'] ?? '');
-        $training_schedule        = trim($_POST['training_schedule'] ?? '');
+        $resource_person         = trim($_POST['resource_person'] ?? '');
+        $organizer               = trim($_POST['organizer'] ?? '');
+        $chief_patron            = trim($_POST['chief_patron'] ?? '');
+        $patrons                 = trim($_POST['patrons'] ?? '');
+        $convener                = trim($_POST['convener'] ?? '');
+        $organising_committee    = trim($_POST['organising_committee'] ?? '');
+        $registration_guidelines = trim($_POST['registration_guidelines'] ?? '');
+        $training_schedule       = trim($_POST['training_schedule'] ?? '');
         $edit_id                 = !empty($_POST['edit_id']) ? (int)$_POST['edit_id'] : null;
 
-        if (empty($title) || empty($event_date) || empty($start_time) || empty($end_time) || empty($venue)) {
-            $error = 'Please fill in all required fields (Title, Date, Start Time, End Time, Venue).';
+        if ($title === '' || $event_date === '' || $start_time === '' || $end_time === '' || $venue === '') {
+            throw new RuntimeException('Please fill in all required fields (Title, Start Date, Start Time, End Time, Venue).');
+        }
+
+        $uploadDir = '../uploads/events/';
+        if (!is_dir($uploadDir)) {
+            mkdir($uploadDir, 0755, true);
+        }
+        $imageFile = null;
+        $qrCodeFile = null;
+        $oldImageToDelete = null;
+        $oldQrToDelete = null;
+
+        if ($edit_id) {
+            $stmtOld = $pdo->prepare("SELECT image, qr_code_image FROM `events` WHERE id = :id");
+            $stmtOld->execute([':id' => $edit_id]);
+            $existingRow = $stmtOld->fetch();
         } else {
-            try {
-                $uploadDir = '../uploads/events/';
-                if (!is_dir($uploadDir)) {
-                    mkdir($uploadDir, 0755, true);
-                }
-                $imageFile = null;
-                $qrCodeFile = null;
+            $existingRow = null;
+        }
 
-                // Handle banner/image upload
-                if (!empty($_FILES['image']['name'])) {
-                    $f = $_FILES['image'];
-                    if ($f['error'] !== UPLOAD_ERR_OK) {
-                        throw new RuntimeException("File upload failed with server error code: " . $f['error']);
-                    }
-                    if ($f['size'] > 10 * 1024 * 1024) {
-                        throw new RuntimeException("File exceeds maximum allowed 10 MB limit.");
-                    }
-                    $ext = strtolower(pathinfo($f['name'], PATHINFO_EXTENSION));
-                    if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'])) {
-                        throw new RuntimeException("Invalid file type. Only JPG, JPEG, PNG, and WEBP are allowed.");
-                    }
-                    $destFileName = uniqid('event_', true) . '.' . $ext;
-                    $destFullPath = $uploadDir . $destFileName;
-                    if (!move_uploaded_file($f['tmp_name'], $destFullPath)) {
-                        throw new RuntimeException("Could not save the uploaded file.");
-                    }
-                    $imageFile = 'uploads/events/' . $destFileName;
-
-                    if ($edit_id) {
-                        $stmt = $pdo->prepare("SELECT image FROM `events` WHERE id = :id");
-                        $stmt->execute([':id' => $edit_id]);
-                        $oldRow = $stmt->fetch();
-                        if ($oldRow && !empty($oldRow['image']) && file_exists('../' . $oldRow['image'])) {
-                            @unlink('../' . $oldRow['image']);
-                        }
-                    }
-                }
-
-                // Handle QR code upload
-                if (!empty($_FILES['qr_code_image']['name'])) {
-                    $f = $_FILES['qr_code_image'];
-                    if ($f['error'] === UPLOAD_ERR_OK) {
-                        $ext = strtolower(pathinfo($f['name'], PATHINFO_EXTENSION));
-                        if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'])) {
-                            $destFileName = uniqid('qr_', true) . '.' . $ext;
-                            $destFullPath = $uploadDir . $destFileName;
-                            if (move_uploaded_file($f['tmp_name'], $destFullPath)) {
-                                $qrCodeFile = 'uploads/events/' . $destFileName;
-                            }
-                        }
-                    }
-                }
-
-                if ($edit_id) {
-                    $sql = "UPDATE `events` SET 
-                        title = :title, description = :description, university_id = :university_id, 
-                        event_date = :event_date, end_date = :end_date, start_time = :start_time, end_time = :end_time, 
-                        venue = :venue, event_type = :event_type, visibility = :visibility, status = :status, 
-                        publish_status = :publish_status, coordinator = :coordinator, resource_person = :resource_person, 
-                        organizer = :organizer, chief_patron = :chief_patron, patrons = :patrons, convener = :convener, 
-                        organising_committee = :organising_committee, registration_guidelines = :registration_guidelines, 
-                        training_schedule = :training_schedule";
-                    
-                    $binds = [
-                        ':title'                   => $title,
-                        ':description'             => $description,
-                        ':university_id'           => $university_id,
-                        ':event_date'              => $event_date,
-                        ':end_date'                => $end_date,
-                        ':start_time'              => $start_time,
-                        ':end_time'                => $end_time,
-                        ':venue'                   => $venue,
-                        ':event_type'              => $event_type,
-                        ':visibility'              => $visibility,
-                        ':status'                  => $status,
-                        ':publish_status'          => $publish_status,
-                        ':coordinator'             => $coordinator,
-                        ':resource_person'         => $resource_person,
-                        ':organizer'               => $organizer,
-                        ':chief_patron'            => $chief_patron,
-                        ':patrons'                 => $patrons,
-                        ':convener'                => $convener,
-                        ':organising_committee'    => $organising_committee,
-                        ':registration_guidelines' => $registration_guidelines,
-                        ':training_schedule'       => $training_schedule,
-                        ':id'                      => $edit_id
-                    ];
-
-                    if ($imageFile) {
-                        $sql .= ", image = :image";
-                        $binds[':image'] = $imageFile;
-                    }
-                    if ($qrCodeFile) {
-                        $sql .= ", qr_code_image = :qr_code_image";
-                        $binds[':qr_code_image'] = $qrCodeFile;
-                    }
-
-                    $sql .= " WHERE id = :id";
-                    $stmt = $pdo->prepare($sql);
-                    $stmt->execute($binds);
-
-                    adminRedirect(['success_msg' => 'updated']);
-                } else {
-                    $stmt = $pdo->prepare("INSERT INTO `events` (
-                        title, description, university_id, event_date, end_date, start_time, end_time, venue, 
-                        event_type, image, qr_code_image, visibility, status, publish_status, coordinator, 
-                        resource_person, organizer, chief_patron, patrons, convener, organising_committee, 
-                        registration_guidelines, training_schedule, created_by
-                    ) VALUES (
-                        :title, :description, :university_id, :event_date, :end_date, :start_time, :end_time, :venue, 
-                        :event_type, :image, :qr_code_image, :visibility, :status, :publish_status, :coordinator, 
-                        :resource_person, :organizer, :chief_patron, :patrons, :convener, :organising_committee, 
-                        :registration_guidelines, :training_schedule, :created_by
-                    )");
-                    $stmt->execute([
-                        ':title'                   => $title,
-                        ':description'             => $description,
-                        ':university_id'           => $university_id,
-                        ':event_date'              => $event_date,
-                        ':end_date'                => $end_date,
-                        ':start_time'              => $start_time,
-                        ':end_time'                => $end_time,
-                        ':venue'                   => $venue,
-                        ':event_type'              => $event_type,
-                        ':image'                   => $imageFile,
-                        ':qr_code_image'           => $qrCodeFile,
-                        ':visibility'              => $visibility,
-                        ':status'                  => $status,
-                        ':publish_status'          => $publish_status,
-                        ':coordinator'             => $coordinator,
-                        ':resource_person'         => $resource_person,
-                        ':organizer'               => $organizer,
-                        ':chief_patron'            => $chief_patron,
-                        ':patrons'                 => $patrons,
-                        ':convener'                => $convener,
-                        ':organising_committee'    => $organising_committee,
-                        ':registration_guidelines' => $registration_guidelines,
-                        ':training_schedule'       => $training_schedule,
-                        ':created_by'              => $_SESSION['username']
-                    ]);
-                    adminRedirect(['success_msg' => 'added']);
-                }
-            } catch (Exception $e) {
-                $error = 'Database error: ' . $e->getMessage();
+        // Handle banner/image upload
+        if (!empty($_FILES['image']['name'])) {
+            $f = $_FILES['image'];
+            if ($f['error'] !== UPLOAD_ERR_OK) {
+                throw new RuntimeException("Banner upload failed (error code " . (int)$f['error'] . ").");
+            }
+            if ($f['size'] > 10 * 1024 * 1024) {
+                throw new RuntimeException("Banner image exceeds maximum allowed 10 MB limit.");
+            }
+            $ext = strtolower(pathinfo($f['name'], PATHINFO_EXTENSION));
+            if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                throw new RuntimeException("Invalid banner file type. Only JPG, JPEG, PNG, and WEBP are allowed.");
+            }
+            if (!@getimagesize($f['tmp_name'])) {
+                throw new RuntimeException("Uploaded banner file is not a valid image.");
+            }
+            $destFileName = bin2hex(random_bytes(12)) . '.' . $ext;
+            $destFullPath = $uploadDir . $destFileName;
+            if (!move_uploaded_file($f['tmp_name'], $destFullPath)) {
+                throw new RuntimeException("Could not save the uploaded banner image.");
+            }
+            $imageFile = 'uploads/events/' . $destFileName;
+            $newBannerPath = $destFullPath;
+            if ($existingRow && !empty($existingRow['image'])) {
+                $oldImageToDelete = $existingRow['image'];
             }
         }
+
+        // Handle QR code upload (report errors instead of silently ignoring)
+        if (!empty($_FILES['qr_code_image']['name'])) {
+            $f = $_FILES['qr_code_image'];
+            if ($f['error'] !== UPLOAD_ERR_OK) {
+                throw new RuntimeException("QR code upload failed (error code " . (int)$f['error'] . ").");
+            }
+            if ($f['size'] > 5 * 1024 * 1024) {
+                throw new RuntimeException("QR code image exceeds maximum allowed 5 MB limit.");
+            }
+            $ext = strtolower(pathinfo($f['name'], PATHINFO_EXTENSION));
+            if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                throw new RuntimeException("Invalid QR code file type. Only JPG, JPEG, PNG, and WEBP are allowed.");
+            }
+            if (!@getimagesize($f['tmp_name'])) {
+                throw new RuntimeException("Uploaded QR code file is not a valid image.");
+            }
+            $destFileName = 'qr_' . bin2hex(random_bytes(12)) . '.' . $ext;
+            $destFullPath = $uploadDir . $destFileName;
+            if (!move_uploaded_file($f['tmp_name'], $destFullPath)) {
+                throw new RuntimeException("Could not save the uploaded QR code image.");
+            }
+            $qrCodeFile = 'uploads/events/' . $destFileName;
+            $newQrPath = $destFullPath;
+            if ($existingRow && !empty($existingRow['qr_code_image'])) {
+                $oldQrToDelete = $existingRow['qr_code_image'];
+            }
+        }
+
+        if ($edit_id) {
+            $sql = "UPDATE `events` SET 
+                title = :title, description = :description, university_id = :university_id, 
+                event_date = :event_date, end_date = :end_date, start_time = :start_time, end_time = :end_time, 
+                venue = :venue, event_type = :event_type, visibility = :visibility, status = :status, 
+                publish_status = :publish_status, coordinator = :coordinator, resource_person = :resource_person, 
+                organizer = :organizer, chief_patron = :chief_patron, patrons = :patrons, convener = :convener, 
+                organising_committee = :organising_committee, registration_guidelines = :registration_guidelines, 
+                training_schedule = :training_schedule";
+
+            $binds = [
+                ':title'                   => $title,
+                ':description'             => $description,
+                ':university_id'           => $university_id,
+                ':event_date'              => $event_date,
+                ':end_date'                => $end_date,
+                ':start_time'              => $start_time,
+                ':end_time'                => $end_time,
+                ':venue'                   => $venue,
+                ':event_type'              => $event_type,
+                ':visibility'              => $visibility,
+                ':status'                  => $status,
+                ':publish_status'          => $publish_status,
+                ':coordinator'             => $coordinator,
+                ':resource_person'         => $resource_person,
+                ':organizer'               => $organizer,
+                ':chief_patron'            => $chief_patron,
+                ':patrons'                 => $patrons,
+                ':convener'                => $convener,
+                ':organising_committee'    => $organising_committee,
+                ':registration_guidelines' => $registration_guidelines,
+                ':training_schedule'       => $training_schedule,
+                ':id'                      => $edit_id
+            ];
+
+            if ($imageFile) {
+                $sql .= ", image = :image";
+                $binds[':image'] = $imageFile;
+            }
+            if ($qrCodeFile) {
+                $sql .= ", qr_code_image = :qr_code_image";
+                $binds[':qr_code_image'] = $qrCodeFile;
+            }
+
+            $sql .= " WHERE id = :id";
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($binds);
+
+            if ($oldImageToDelete && file_exists('../' . $oldImageToDelete)) @unlink('../' . $oldImageToDelete);
+            if ($oldQrToDelete && file_exists('../' . $oldQrToDelete)) @unlink('../' . $oldQrToDelete);
+
+            adminRedirect(['success_msg' => 'updated']);
+        } else {
+            $stmt = $pdo->prepare("INSERT INTO `events` (
+                title, description, university_id, event_date, end_date, start_time, end_time, venue, 
+                event_type, image, qr_code_image, visibility, status, publish_status, coordinator, 
+                resource_person, organizer, chief_patron, patrons, convener, organising_committee, 
+                registration_guidelines, training_schedule, created_by
+            ) VALUES (
+                :title, :description, :university_id, :event_date, :end_date, :start_time, :end_time, :venue, 
+                :event_type, :image, :qr_code_image, :visibility, :status, :publish_status, :coordinator, 
+                :resource_person, :organizer, :chief_patron, :patrons, :convener, :organising_committee, 
+                :registration_guidelines, :training_schedule, :created_by
+            )");
+            $stmt->execute([
+                ':title'                   => $title,
+                ':description'             => $description,
+                ':university_id'           => $university_id,
+                ':event_date'              => $event_date,
+                ':end_date'                => $end_date,
+                ':start_time'              => $start_time,
+                ':end_time'                => $end_time,
+                ':venue'                   => $venue,
+                ':event_type'              => $event_type,
+                ':image'                   => $imageFile,
+                ':qr_code_image'           => $qrCodeFile,
+                ':visibility'              => $visibility,
+                ':status'                  => $status,
+                ':publish_status'          => $publish_status,
+                ':coordinator'             => $coordinator,
+                ':resource_person'         => $resource_person,
+                ':organizer'               => $organizer,
+                ':chief_patron'            => $chief_patron,
+                ':patrons'                 => $patrons,
+                ':convener'                => $convener,
+                ':organising_committee'    => $organising_committee,
+                ':registration_guidelines' => $registration_guidelines,
+                ':training_schedule'       => $training_schedule,
+                ':created_by'              => $_SESSION['username']
+            ]);
+            adminRedirect(['success_msg' => 'added']);
+        }
+    } catch (PDOException $e) {
+        if ($newBannerPath && file_exists($newBannerPath)) @unlink($newBannerPath);
+        if ($newQrPath && file_exists($newQrPath)) @unlink($newQrPath);
+        $error = logAndFriendlyDbError($e, 'event_save', 'Could not save the event. Please check your entries and try again.');
+    } catch (RuntimeException $e) {
+        if ($newBannerPath && file_exists($newBannerPath)) @unlink($newBannerPath);
+        if ($newQrPath && file_exists($newQrPath)) @unlink($newQrPath);
+        $error = $e->getMessage();
     }
-}
 }
 
 // 4. PREPARE SELECT FILTERS AND SEARCH
 $search = trim($_GET['search'] ?? '');
-$filter_uni = trim($_GET['university_id'] ?? '');
+$filter_uni = isset($_GET['university_id']) ? trim($_GET['university_id']) : ($active_prefix !== 'all' ? $active_prefix : '');
 $filter_date = trim($_GET['event_date'] ?? '');
 $filter_status = trim($_GET['status'] ?? '');
 
@@ -328,7 +362,14 @@ try {
     $completed_count = $pdo->query("SELECT COUNT(*) FROM `events` WHERE status = 'completed' AND $kpi_where")->fetchColumn();
 
 } catch (PDOException $e) {
-    die("Database Error: " . $e->getMessage());
+    $error = logAndFriendlyDbError($e, 'event_fetch', 'Could not load events. Please try again.');
+    $records = [];
+    $total_records = 0;
+    $total_pages = 1;
+    $total_events = 0;
+    $upcoming_count = 0;
+    $ongoing_count = 0;
+    $completed_count = 0;
 }
 
 include 'nav_header.php';
@@ -715,7 +756,7 @@ include 'loader.php';
                                                 <i class="fa fa-pencil"></i> Edit
                                             </button>
                                             <button type="button" class="btn btn-danger btn-xs"
-                                                    onclick="confirmDelete(<?= $row['id'] ?>)">
+                                                    onclick="confirmDelete(<?= (int)$row['id'] ?>, <?= htmlspecialchars(json_encode($row['title'] ?? 'this event'), ENT_QUOTES, 'UTF-8') ?>)">
                                                 <i class="fa fa-trash"></i> Delete
                                             </button>
                                             <?php endif; ?>
@@ -881,11 +922,9 @@ include 'loader.php';
 
                         <div class="col-md-6 mb-3">
                             <label class="form-label text-dark font-w600">Status</label>
-                            <select name="status" id="modal_status" class="form-select">
-                                <option value="upcoming">Upcoming</option>
-                                <option value="ongoing">Ongoing</option>
-                                <option value="completed">Completed</option>
-                            </select>
+                            <div class="form-control bg-light text-muted" id="modal_status_readonly" aria-readonly="true">
+                                Auto: Upcoming / Ongoing / Completed (computed from dates &amp; times)
+                            </div>
                         </div>
 
                         <div class="col-md-6 mb-3">
@@ -917,21 +956,26 @@ include 'loader.php';
     </div>
 </div>
 
-<!-- ── DELETE CONFIRMATION MODAL ────────────────────────────────────── -->
+<!-- ── DELETE CONFIRMATION MODAL (POST + CSRF) ────────────────────────────────────── -->
 <div class="modal fade" id="deleteConfirmationModal" tabindex="-1" aria-labelledby="deleteModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-sm">
         <div class="modal-content">
-            <div class="modal-header border-0">
-                <h5 class="modal-title text-dark" id="deleteModalLabel">Confirm Deletion</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body py-2 text-dark">
-                Are you sure you want to permanently delete this calendar event? This action cannot be undone.
-            </div>
-            <div class="modal-footer border-0">
-                <button type="button" class="btn btn-sm btn-light" data-bs-dismiss="modal">Cancel</button>
-                <a href="#" id="modalDeleteExecutionLink" class="btn btn-sm btn-danger text-white">Delete</a>
-            </div>
+            <form method="POST" action="<?= htmlspecialchars(buildNavUrl('event_calendar.php')) ?>" id="eventDeleteForm">
+                <?= csrfHiddenInput() ?>
+                <input type="hidden" name="action" value="delete">
+                <input type="hidden" name="delete_id" id="delete_event_id" value="">
+                <div class="modal-header border-0">
+                    <h5 class="modal-title text-dark" id="deleteModalLabel">Confirm Deletion</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body py-2 text-dark" id="eventDeleteMessage">
+                    Are you sure you want to permanently delete this calendar event? This action cannot be undone.
+                </div>
+                <div class="modal-footer border-0">
+                    <button type="button" class="btn btn-sm btn-light" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-sm btn-danger text-white">Delete</button>
+                </div>
+            </form>
         </div>
     </div>
 </div>
@@ -968,13 +1012,16 @@ include 'loader.php';
     const modalTitle     = document.getElementById('eventModalLabel');
     const modalSubmitBtn = document.getElementById('modalSubmitBtn');
     const modalForm      = document.getElementById('modalForm');
-    const modalDeleteExecutionLink = document.getElementById('modalDeleteExecutionLink');
     const bootstrapDeleteInstance  = new bootstrap.Modal(document.getElementById('deleteConfirmationModal'));
+    const defaultActiveInstitute = "<?= htmlspecialchars($active_prefix ?: 'all', ENT_QUOTES, 'UTF-8') ?>";
 
     // Prepare clean form on Add click
     document.getElementById('addNewBtn').addEventListener('click', function() {
         modalForm.reset();
         document.getElementById('modal_edit_id').value = '';
+        document.getElementById('modal_university_id').value = defaultActiveInstitute;
+        const roStatus = document.getElementById('modal_status_readonly');
+        if (roStatus) roStatus.textContent = 'Auto: Upcoming / Ongoing / Completed (computed from dates & times)';
         modalTitle.innerText = 'Event Registration Form';
         modalSubmitBtn.innerText = 'Save Event';
         document.getElementById('modal_publish_status').checked = true;
@@ -988,7 +1035,7 @@ include 'loader.php';
         document.getElementById('modal_edit_id').value = row.id;
         document.getElementById('modal_title').value = row.title || '';
         document.getElementById('modal_description').value = row.description || '';
-        document.getElementById('modal_university_id').value = row.university_id || 'all';
+        document.getElementById('modal_university_id').value = row.university_id || defaultActiveInstitute;
         document.getElementById('modal_event_date').value = row.event_date || '';
         document.getElementById('modal_end_date').value = row.end_date || row.event_date || '';
         document.getElementById('modal_start_time').value = row.start_time || '';
@@ -1005,41 +1052,57 @@ include 'loader.php';
         document.getElementById('modal_registration_guidelines').value = row.registration_guidelines || '';
         document.getElementById('modal_training_schedule').value = row.training_schedule || '';
         document.getElementById('modal_visibility').value = row.visibility || 'public';
-        document.getElementById('modal_status').value = row.status || 'upcoming';
+        const roStatus = document.getElementById('modal_status_readonly');
+        if (roStatus) {
+            const st = row.status ? (row.status.charAt(0).toUpperCase() + row.status.slice(1)) : 'Upcoming';
+            roStatus.textContent = 'Auto: ' + st + ' (computed from dates & times)';
+        }
         document.getElementById('modal_publish_status').checked = (row.publish_status == 1);
     }
 
-    function confirmDelete(id) {
-        const urlParams = new URLSearchParams(window.location.search);
-        urlParams.set('action', 'delete');
-        urlParams.set('id', id);
-        urlParams.set('csrf_token', '<?= $_SESSION['csrf_token'] ?>');
-        modalDeleteExecutionLink.href = 'event_calendar.php?' + urlParams.toString();
+    function confirmDelete(id, title) {
+        document.getElementById('delete_event_id').value = id;
+        const msgEl = document.getElementById('eventDeleteMessage');
+        if (msgEl) {
+            msgEl.textContent = `Are you sure you want to permanently delete "${title || 'this calendar event'}"? This action cannot be undone.`;
+        }
         bootstrapDeleteInstance.show();
     }
     <?php endif; ?>
 
     function viewEvent(row) {
+        const startTime = row.start_time || '';
+        const endTime = row.end_time || '';
+        const dateWindow = row.end_date && row.end_date !== row.event_date
+            ? `${row.event_date || ''} to ${row.end_date}`
+            : (row.event_date || 'N/A');
         openKpiRecordViewModal({
             moduleTitle: 'Event Calendar Details',
             recordTitle: row.title || 'Event #' + row.id,
             institutePrefix: row.university_id || 'all',
-            approvalStatus: row.publish_status == 1 ? 'Approved' : 'Pending',
-            extraStatus: row.status ? row.status.toUpperCase() : 'UPCOMING',
+            publishStatus: row.publish_status,
+            extraStatus: row.status ? ('Auto: ' + row.status.toUpperCase()) : 'Auto: UPCOMING',
             fields: [
                 { label: 'Event Title', value: row.title, type: 'text', icon: 'fa-solid fa-calendar-day' },
-                { label: 'Description', value: row.description || 'None', type: 'longtext', icon: 'fa-solid fa-align-left' },
-                { label: 'Event Category', value: row.category || 'General', icon: 'fa-solid fa-tag' },
-                { label: 'Event Date', value: row.event_date || 'N/A', icon: 'fa-solid fa-calendar' },
-                { label: 'Time Window', value: (row.start_time || '') + ' - ' + (row.end_time || ''), icon: 'fa-solid fa-clock' },
-                { label: 'Venue / Location', value: row.venue || 'TBA', icon: 'fa-solid fa-location-dot' },
-                { label: 'Event Image / Flyer', value: row.image, type: 'image', icon: 'fa-solid fa-image' },
-                { label: 'Registration Link', value: row.registration_link || 'None', type: row.registration_link ? 'link' : 'text', icon: 'fa-solid fa-link' },
-                { label: 'Resource Persons', value: row.resource_persons || 'None', icon: 'fa-solid fa-users' },
-                { label: 'Convener', value: row.convener || 'None', icon: 'fa-solid fa-user-tie' },
-                { label: 'Organising Committee', value: row.organising_committee || 'None', type: 'longtext', icon: 'fa-solid fa-sitemap' },
-                { label: 'Visibility', value: (row.visibility || 'public').toUpperCase(), type: 'badge', icon: 'fa-solid fa-eye' },
-                { label: 'Created By', value: (row.created_by || 'Admin') + ' on ' + (row.created_at || 'N/A'), icon: 'fa-solid fa-user' }
+                { label: 'Event Type', value: row.event_type || null, icon: 'fa-solid fa-tag' },
+                { label: 'Description', value: row.description || null, type: 'longtext', icon: 'fa-solid fa-align-left' },
+                { label: 'Event Date(s)', value: dateWindow, icon: 'fa-solid fa-calendar' },
+                { label: 'Time Window', value: (startTime || endTime) ? `${startTime} - ${endTime}` : null, icon: 'fa-solid fa-clock' },
+                { label: 'Venue / Location', value: row.venue || null, icon: 'fa-solid fa-location-dot' },
+                { label: 'Coordinator', value: row.coordinator || null, icon: 'fa-solid fa-user-check' },
+                { label: 'Resource Person', value: row.resource_person || null, icon: 'fa-solid fa-users' },
+                { label: 'Organizer', value: row.organizer || null, icon: 'fa-solid fa-building' },
+                { label: 'Chief Patron', value: row.chief_patron || null, icon: 'fa-solid fa-award' },
+                { label: 'Patrons', value: row.patrons || null, icon: 'fa-solid fa-user-shield' },
+                { label: 'Convener', value: row.convener || null, icon: 'fa-solid fa-user-tie' },
+                { label: 'Organising Committee', value: row.organising_committee || null, type: 'longtext', icon: 'fa-solid fa-sitemap' },
+                { label: 'Registration Guidelines', value: row.registration_guidelines || null, type: 'longtext', icon: 'fa-solid fa-list-check' },
+                { label: 'Training Schedule', value: row.training_schedule || null, type: 'longtext', icon: 'fa-solid fa-clock-rotate-left' },
+                { label: 'Event Image / Banner', value: row.image || null, type: 'image', icon: 'fa-solid fa-image' },
+                { label: 'Registration QR Code', value: row.qr_code_image || null, type: 'image', icon: 'fa-solid fa-qrcode' },
+                { label: 'Visibility', value: (row.visibility || 'public').replace('_', ' ').toUpperCase(), type: 'badge', icon: 'fa-solid fa-eye' },
+                { label: 'Publish Status', value: (row.publish_status == 1) ? 'Published' : 'Draft', type: 'badge', icon: 'fa-solid fa-globe' },
+                { label: 'Created By', value: (row.created_by || 'Admin') + (row.created_at ? ' on ' + row.created_at : ''), icon: 'fa-solid fa-user' }
             ]
         });
     }

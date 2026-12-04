@@ -37,25 +37,30 @@ if (!isset($_SESSION['username'])) {
     exit();
 }
 
-// Session validation: reload user role and institute prefix from DB if missing
-if (empty($_SESSION['role']) || empty($_SESSION['institute_prefix']) || empty($_SESSION['user_id'])) {
-    try {
-        require_once __DIR__ . '/config/db.php';
-        $stmt = $pdo->prepare("SELECT id, institute_prefix, role FROM users WHERE username = ?");
-        $stmt->execute([$_SESSION['username']]);
-        $userRow = $stmt->fetch(PDO::FETCH_ASSOC);
-        if ($userRow && !empty($userRow['role']) && !empty($userRow['institute_prefix'])) {
-            $_SESSION['user_id']          = $userRow['id'];
-            $_SESSION['institute_prefix'] = $userRow['institute_prefix'];
-            $_SESSION['role']             = $userRow['role'];
-        } else {
+// Session validation: reload user role/institute if missing, and verify account is still active
+try {
+    require_once __DIR__ . '/config/db.php';
+    $stmt = $pdo->prepare("SELECT * FROM users WHERE username = ? LIMIT 1");
+    $stmt->execute([$_SESSION['username']]);
+    $userRow = $stmt->fetch(PDO::FETCH_ASSOC);
+    if ($userRow && !empty($userRow['role']) && !empty($userRow['institute_prefix'])) {
+        if (array_key_exists('is_active', $userRow) && (int)$userRow['is_active'] === 0) {
             session_unset();
             session_destroy();
-            header("Location: ../login.php");
+            header("Location: ../login.php?suspended=1");
             exit();
         }
-    } catch (Exception $e) {
-        // If DB lookup fails while session role is missing, treat session as invalid and redirect
+        $_SESSION['user_id']          = $userRow['id'];
+        $_SESSION['institute_prefix'] = $userRow['institute_prefix'];
+        $_SESSION['role']             = $userRow['role'];
+    } elseif (empty($_SESSION['role']) || empty($_SESSION['institute_prefix']) || empty($_SESSION['user_id'])) {
+        session_unset();
+        session_destroy();
+        header("Location: ../login.php");
+        exit();
+    }
+} catch (Exception $e) {
+    if (empty($_SESSION['role']) || empty($_SESSION['institute_prefix']) || empty($_SESSION['user_id'])) {
         session_unset();
         session_destroy();
         header("Location: ../login.php");

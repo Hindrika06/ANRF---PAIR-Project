@@ -1,6 +1,7 @@
 <?php
 require_once 'auth_check.php';
 require_once 'role_access.php';
+require_once 'includes/csrf.php';
 
 // Auth Guard: Only Super Admin can access team management
 if (!isSuperAdmin()) {
@@ -9,26 +10,45 @@ if (!isSuperAdmin()) {
 }
 
 require_once 'config/db.php';
+ensureCsrfToken();
 
 $success = false;
 $error   = '';
 
-// 1. HANDLE DELETE ACTION
-if (isset($_GET['action']) && $_GET['action'] === 'delete' && isset($_GET['id'])) {
-    try {
-        // Fetch image path first to delete the file
-        $stmt = $pdo->prepare("SELECT profile_image FROM `team` WHERE id = :id");
-        $stmt->execute([':id' => (int)$_GET['id']]);
-        $row = $stmt->fetch();
-        if ($row && !empty($row['profile_image']) && file_exists('../' . $row['profile_image'])) {
-            @unlink('../' . $row['profile_image']);
-        }
+// Helper to check optional approval_status column without altering schema at runtime
+$hasTeamApprovalCol = false;
+try {
+    $colCheck = $pdo->query("SHOW COLUMNS FROM `team` LIKE 'approval_status'")->fetch();
+    $hasTeamApprovalCol = (bool)$colCheck;
+} catch (PDOException $e) {
+    $hasTeamApprovalCol = false;
+}
 
-        $stmt = $pdo->prepare("DELETE FROM `team` WHERE id = :id");
-        $stmt->execute([':id' => (int)$_GET['id']]);
-        adminRedirect(['success_msg' => 'deleted']);
+// 1. HANDLE DELETE ACTION (POST ONLY with CSRF validation)
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'delete') {
+    try {
+        requireCsrfPost();
+        $deleteId = filter_var($_POST['delete_id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$deleteId || $deleteId <= 0) {
+            $error = 'Invalid team member selected for deletion.';
+        } else {
+            // Fetch image path first to delete the file after DB delete succeeds
+            $stmt = $pdo->prepare("SELECT profile_image FROM `team` WHERE id = :id");
+            $stmt->execute([':id' => $deleteId]);
+            $row = $stmt->fetch();
+
+            $stmt = $pdo->prepare("DELETE FROM `team` WHERE id = :id");
+            $stmt->execute([':id' => $deleteId]);
+
+            if ($row && !empty($row['profile_image']) && file_exists('../' . $row['profile_image'])) {
+                @unlink('../' . $row['profile_image']);
+            }
+            adminRedirect(['success_msg' => 'deleted']);
+        }
     } catch (PDOException $e) {
-        $error = 'Failed to delete record: ' . $e->getMessage();
+        $error = logAndFriendlyDbError($e, 'team_delete', 'Failed to delete the team member. Please try again.');
+    } catch (RuntimeException $e) {
+        $error = $e->getMessage();
     }
 }
 
@@ -37,74 +57,73 @@ if (isset($_GET['success_msg'])) {
     $success = true;
 }
 
-// Generate CSRF Token for Form Security
-if (empty($_SESSION['csrf_token'])) {
-    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-}
-
 // 3. HANDLE FORM SUBMISSIONS (ADD OR UPDATE)
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && (!isset($_POST['action']) || $_POST['action'] !== 'delete')) {
-    $userCsrf = $_POST['csrf_token'] ?? '';
-    if (empty($userCsrf) || !hash_equals($_SESSION['csrf_token'], $userCsrf)) {
-        $error = 'Security Error: Invalid or missing CSRF token.';
-    } else {
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !== 'delete') {
+    $newUploadedPath = null;
+    try {
+        requireCsrfPost();
         $full_name      = trim($_POST['full_name'] ?? '');
-    $designation    = trim($_POST['designation'] ?? '');
-    $department     = trim($_POST['department'] ?? '');
-    $university     = trim($_POST['university'] ?? '');
-    $email          = trim($_POST['email'] ?? '');
-    $phone          = trim($_POST['phone'] ?? '');
-    $biography      = trim($_POST['biography'] ?? '');
-    $linkedin       = trim($_POST['linkedin'] ?? '');
-    $google_scholar = trim($_POST['google_scholar'] ?? '');
-    $orcid          = trim($_POST['orcid'] ?? '');
-    $research_area  = trim($_POST['research_area'] ?? '');
-    $display_order  = isset($_POST['display_order']) ? (int)$_POST['display_order'] : 10;
-    $status         = $_POST['status'] ?? 'Active';
-    $edit_id        = !empty($_POST['edit_id']) ? (int)$_POST['edit_id'] : null;
+        $designation    = trim($_POST['designation'] ?? '');
+        $department     = trim($_POST['department'] ?? '');
+        $university     = trim($_POST['university'] ?? '');
+        $email          = trim($_POST['email'] ?? '');
+        $phone          = trim($_POST['phone'] ?? '');
+        $biography      = trim($_POST['biography'] ?? '');
+        $linkedin       = trim($_POST['linkedin'] ?? '');
+        $google_scholar = trim($_POST['google_scholar'] ?? '');
+        $orcid          = trim($_POST['orcid'] ?? '');
+        $research_area  = trim($_POST['research_area'] ?? '');
+        $display_order  = isset($_POST['display_order']) ? max(1, (int)$_POST['display_order']) : 10;
+        $rawStatus      = $_POST['status'] ?? 'Inactive';
+        if (!in_array($rawStatus, ['Active', 'Inactive'], true)) {
+            throw new RuntimeException('Invalid status value.');
+        }
+        $status         = $rawStatus;
+        $edit_id        = !empty($_POST['edit_id']) ? (int)$_POST['edit_id'] : null;
 
-    if (empty($full_name) || empty($designation)) {
-        $error = 'Full Name and Designation are required.';
-    } else {
-        try {
+        if ($full_name === '' || $designation === '') {
+            $error = 'Full Name and Designation are required.';
+        } else {
             $uploadDir = '../uploads/team/';
             if (!is_dir($uploadDir)) {
                 mkdir($uploadDir, 0755, true);
             }
             $profileImage = null;
+            $oldImageToDelete = null;
 
             // Handle Profile Image Upload
             if (!empty($_FILES['profile_image']['name'])) {
                 $f = $_FILES['profile_image'];
 
                 if ($f['error'] !== UPLOAD_ERR_OK) {
-                    throw new RuntimeException("File upload failed with code: " . $f['error']);
+                    throw new RuntimeException("File upload failed (error code " . (int)$f['error'] . ").");
                 }
-
                 if ($f['size'] > 5 * 1024 * 1024) {
-                    throw new RuntimeException("File exceeds maximum allowed 5 MB limit.");
+                    throw new RuntimeException("Profile photo exceeds maximum allowed 5 MB limit.");
                 }
-
                 $ext = strtolower(pathinfo($f['name'], PATHINFO_EXTENSION));
-                if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'])) {
+                if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
                     throw new RuntimeException("Invalid file type. Only JPG, JPEG, PNG, and WEBP are allowed.");
                 }
+                if (!@getimagesize($f['tmp_name'])) {
+                    throw new RuntimeException("Uploaded file is not a valid image.");
+                }
 
-                $destFileName = uniqid('member_', true) . '.' . $ext;
+                $destFileName = bin2hex(random_bytes(12)) . '.' . $ext;
                 $destFullPath = $uploadDir . $destFileName;
 
                 if (!move_uploaded_file($f['tmp_name'], $destFullPath)) {
                     throw new RuntimeException("Could not save the uploaded profile image.");
                 }
                 $profileImage = 'uploads/team/' . $destFileName;
+                $newUploadedPath = $destFullPath;
 
-                // Delete old photo if editing
                 if ($edit_id) {
                     $stmt = $pdo->prepare("SELECT profile_image FROM `team` WHERE id = :id");
                     $stmt->execute([':id' => $edit_id]);
                     $oldRow = $stmt->fetch();
-                    if ($oldRow && !empty($oldRow['profile_image']) && file_exists('../' . $oldRow['profile_image'])) {
-                        @unlink('../' . $oldRow['profile_image']);
+                    if ($oldRow && !empty($oldRow['profile_image'])) {
+                        $oldImageToDelete = $oldRow['profile_image'];
                     }
                 }
             }
@@ -113,59 +132,47 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && (!isset($_POST['action']) |
             $approvalStatus = $is_super ? 'Approved' : 'Pending';
 
             if ($edit_id) {
-                // Update
+                $setCols = "full_name = :full_name, designation = :designation, department = :department, university = :university, biography = :biography, email = :email, phone = :phone, linkedin = :linkedin, google_scholar = :google_scholar, orcid = :orcid, research_area = :research_area, display_order = :display_order, status = :status";
+                $params = [
+                    ':full_name'      => $full_name,
+                    ':designation'    => $designation,
+                    ':department'     => $department,
+                    ':university'     => $university,
+                    ':biography'      => $biography,
+                    ':email'          => $email,
+                    ':phone'          => $phone,
+                    ':linkedin'       => $linkedin,
+                    ':google_scholar' => $google_scholar,
+                    ':orcid'          => $orcid,
+                    ':research_area'  => $research_area,
+                    ':display_order'  => $display_order,
+                    ':status'         => $status,
+                    ':id'             => $edit_id
+                ];
                 if ($profileImage) {
-                    $stmt = $pdo->prepare("UPDATE `team` SET full_name = :full_name, designation = :designation, department = :department, university = :university, profile_image = :profile_image, biography = :biography, email = :email, phone = :phone, linkedin = :linkedin, google_scholar = :google_scholar, orcid = :orcid, research_area = :research_area, display_order = :display_order, status = :status, approval_status = :approval_status WHERE id = :id");
-                    $params = [
-                        ':full_name'      => $full_name,
-                        ':designation'    => $designation,
-                        ':department'     => $department,
-                        ':university'     => $university,
-                        ':profile_image'  => $profileImage,
-                        ':biography'      => $biography,
-                        ':email'          => $email,
-                        ':phone'          => $phone,
-                        ':linkedin'       => $linkedin,
-                        ':google_scholar' => $google_scholar,
-                        ':orcid'          => $orcid,
-                        ':research_area'  => $research_area,
-                        ':display_order'  => $display_order,
-                        ':status'         => $status,
-                        ':approval_status'=> $approvalStatus,
-                        ':id'             => $edit_id
-                    ];
-                    $stmt->execute($params);
-                } else {
-                    $stmt = $pdo->prepare("UPDATE `team` SET full_name = :full_name, designation = :designation, department = :department, university = :university, biography = :biography, email = :email, phone = :phone, linkedin = :linkedin, google_scholar = :google_scholar, orcid = :orcid, research_area = :research_area, display_order = :display_order, status = :status, approval_status = :approval_status WHERE id = :id");
-                    $params = [
-                        ':full_name'      => $full_name,
-                        ':designation'    => $designation,
-                        ':department'     => $department,
-                        ':university'     => $university,
-                        ':biography'      => $biography,
-                        ':email'          => $email,
-                        ':phone'          => $phone,
-                        ':linkedin'       => $linkedin,
-                        ':google_scholar' => $google_scholar,
-                        ':orcid'          => $orcid,
-                        ':research_area'  => $research_area,
-                        ':display_order'  => $display_order,
-                        ':status'         => $status,
-                        ':approval_status'=> $approvalStatus,
-                        ':id'             => $edit_id
-                    ];
-                    $stmt->execute($params);
+                    $setCols .= ", profile_image = :profile_image";
+                    $params[':profile_image'] = $profileImage;
+                }
+                if ($hasTeamApprovalCol) {
+                    $setCols .= ", approval_status = :approval_status";
+                    $params[':approval_status'] = $approvalStatus;
+                }
+                $stmt = $pdo->prepare("UPDATE `team` SET $setCols WHERE id = :id");
+                $stmt->execute($params);
+
+                if ($oldImageToDelete && file_exists('../' . $oldImageToDelete)) {
+                    @unlink('../' . $oldImageToDelete);
                 }
 
                 if (!$is_super) {
-                    submitKpiApprovalRequest($pdo, 'Team Management', 'team', $prefix, $edit_id, 'UPDATE', $params);
+                    submitKpiApprovalRequest($pdo, 'Team Management', 'team', $prefix ?? 'uoh', $edit_id, 'UPDATE', $params);
                     adminRedirect(['success_msg' => 'submitted']);
                 } else {
                     adminRedirect(['success_msg' => 'updated']);
                 }
             } else {
-                // Insert
-                $stmt = $pdo->prepare("INSERT INTO `team` (full_name, designation, department, university, profile_image, biography, email, phone, linkedin, google_scholar, orcid, research_area, display_order, status, approval_status) VALUES (:full_name, :designation, :department, :university, :profile_image, :biography, :email, :phone, :linkedin, :google_scholar, :orcid, :research_area, :display_order, :status, :approval_status)");
+                $cols = "full_name, designation, department, university, profile_image, biography, email, phone, linkedin, google_scholar, orcid, research_area, display_order, status";
+                $vals = ":full_name, :designation, :department, :university, :profile_image, :biography, :email, :phone, :linkedin, :google_scholar, :orcid, :research_area, :display_order, :status";
                 $params = [
                     ':full_name'      => $full_name,
                     ':designation'    => $designation,
@@ -181,24 +188,31 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && (!isset($_POST['action']) |
                     ':research_area'  => $research_area,
                     ':display_order'  => $display_order,
                     ':status'         => $status,
-                    ':approval_status'=> $approvalStatus
                 ];
+                if ($hasTeamApprovalCol) {
+                    $cols .= ", approval_status";
+                    $vals .= ", :approval_status";
+                    $params[':approval_status'] = $approvalStatus;
+                }
+                $stmt = $pdo->prepare("INSERT INTO `team` ($cols) VALUES ($vals)");
                 $stmt->execute($params);
                 $new_id = (int)$pdo->lastInsertId();
 
                 if (!$is_super) {
-                    submitKpiApprovalRequest($pdo, 'Team Management', 'team', $prefix, $new_id, 'CREATE', $params);
+                    submitKpiApprovalRequest($pdo, 'Team Management', 'team', $prefix ?? 'uoh', $new_id, 'CREATE', $params);
                     adminRedirect(['success_msg' => 'submitted']);
                 } else {
                     adminRedirect(['success_msg' => 'added']);
                 }
             }
-            exit;
-        } catch (Exception $e) {
-            $error = 'Execution Error: ' . $e->getMessage();
         }
+    } catch (PDOException $e) {
+        if ($newUploadedPath && file_exists($newUploadedPath)) @unlink($newUploadedPath);
+        $error = logAndFriendlyDbError($e, 'team_save', 'Could not save the team member. Please try again.');
+    } catch (RuntimeException $e) {
+        if ($newUploadedPath && file_exists($newUploadedPath)) @unlink($newUploadedPath);
+        $error = $e->getMessage();
     }
-}
 }
 
 // 4. PREPARE SELECT FILTERS AND SEARCH
@@ -261,7 +275,13 @@ try {
     $inactive_count = $pdo->query("SELECT COUNT(*) FROM `team` WHERE status = 'Inactive'")->fetchColumn();
 
 } catch (PDOException $e) {
-    die("Database Error: " . $e->getMessage());
+    $error = logAndFriendlyDbError($e, 'team_fetch', 'Could not load team members. Please try again.');
+    $records = [];
+    $total_records = 0;
+    $total_pages = 1;
+    $total_members = 0;
+    $active_count = 0;
+    $inactive_count = 0;
 }
 
 include 'nav_header.php';
@@ -560,7 +580,7 @@ include 'loader.php';
                                                 <i class="fa fa-pencil"></i> Edit
                                             </button>
                                             <button type="button" class="btn btn-danger btn-xs"
-                                                    onclick="confirmDelete(<?= $row['id'] ?>)">
+                                                    onclick="confirmDelete(<?= (int)$row['id'] ?>, <?= htmlspecialchars(json_encode($row['full_name'] ?? 'this member'), ENT_QUOTES, 'UTF-8') ?>)">
                                                 <i class="fa fa-trash"></i> Delete
                                             </button>
                                         </div>
@@ -693,6 +713,7 @@ include 'loader.php';
 
                         <div class="col-md-6 mb-3 d-flex align-items-center">
                             <div class="form-check form-switch mt-4">
+                                <input type="hidden" name="status" value="Inactive">
                                 <input class="form-check-input" type="checkbox" name="status" value="Active" id="modal_status" checked>
                                 <label class="form-check-label text-dark font-w600" for="modal_status">Active Status (Visible to public)</label>
                             </div>
@@ -708,21 +729,26 @@ include 'loader.php';
     </div>
 </div>
 
-<!-- ── DELETE CONFIRMATION MODAL ── -->
+<!-- ── DELETE CONFIRMATION MODAL (POST + CSRF) ── -->
 <div class="modal fade" id="deleteConfirmationModal" tabindex="-1" aria-labelledby="deleteModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-sm">
         <div class="modal-content">
-            <div class="modal-header border-0">
-                <h5 class="modal-title text-dark" id="deleteModalLabel">Confirm Deletion</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body py-2 text-dark">
-                Are you sure you want to permanently delete this team member? This will remove them from the public Team list immediately.
-            </div>
-            <div class="modal-footer border-0">
-                <button type="button" class="btn btn-sm btn-light" data-bs-dismiss="modal">Cancel</button>
-                <a href="#" id="modalDeleteExecutionLink" class="btn btn-sm btn-danger text-white">Delete Member</a>
-            </div>
+            <form method="POST" action="<?= htmlspecialchars(buildNavUrl('team_management.php')) ?>" id="teamDeleteForm">
+                <?= csrfHiddenInput() ?>
+                <input type="hidden" name="action" value="delete">
+                <input type="hidden" name="delete_id" id="delete_member_id" value="">
+                <div class="modal-header border-0">
+                    <h5 class="modal-title text-dark" id="deleteModalLabel">Confirm Deletion</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body py-2 text-dark" id="teamDeleteMessage">
+                    Are you sure you want to permanently delete this team member? This will remove them from the public Team list immediately.
+                </div>
+                <div class="modal-footer border-0">
+                    <button type="button" class="btn btn-sm btn-light" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-sm btn-danger text-white">Delete Member</button>
+                </div>
+            </form>
         </div>
     </div>
 </div>
@@ -770,11 +796,12 @@ include 'loader.php';
         document.getElementById('modal_status').checked = (row.status === 'Active');
     }
 
-    function confirmDelete(id) {
-        const urlParams = new URLSearchParams(window.location.search);
-        urlParams.set('action', 'delete');
-        urlParams.set('id', id);
-        modalDeleteExecutionLink.href = 'team_management.php?' + urlParams.toString();
+    function confirmDelete(id, name) {
+        document.getElementById('delete_member_id').value = id;
+        const msgEl = document.getElementById('teamDeleteMessage');
+        if (msgEl) {
+            msgEl.textContent = `Are you sure you want to permanently delete "${name || 'this team member'}"? This will remove them from the public Team list immediately.`;
+        }
         bootstrapDeleteInstance.show();
     }
 

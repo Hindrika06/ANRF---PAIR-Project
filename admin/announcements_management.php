@@ -1,6 +1,7 @@
 <?php
 require_once 'auth_check.php';
 require_once 'role_access.php';
+require_once 'includes/csrf.php';
 
 // Auth Guard: Only Super Admin can manage announcements ticker
 if (!isSuperAdmin()) {
@@ -9,6 +10,7 @@ if (!isSuperAdmin()) {
 }
 
 require_once 'config/db.php';
+ensureCsrfToken();
 
 $success = false;
 $error   = '';
@@ -62,40 +64,23 @@ try {
     // ignore database create errors
 }
 
-// 1. HANDLE DELETE ACTION (POST ONLY PREFERRED, WITH GET FALLBACK)
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action']) && $_POST['action'] === 'delete' && isset($_POST['delete_id'])) {
-    $userCsrf = $_POST['csrf_token'] ?? '';
-    if (empty($userCsrf) || !hash_equals($_SESSION['csrf_token'], $userCsrf)) {
-        $error = 'Security Error: Invalid or missing CSRF token.';
-    } else {
-        try {
-            $deleteId = (int)$_POST['delete_id'];
+// 1. HANDLE DELETE ACTION (POST ONLY with CSRF validation)
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'delete') {
+    try {
+        requireCsrfPost();
+        $deleteId = filter_var($_POST['delete_id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$deleteId || $deleteId <= 0) {
+            $error = 'Invalid announcement selected for deletion.';
+        } else {
             $stmt = $pdo->prepare("DELETE FROM `announcements` WHERE id = :id");
             $stmt->execute([':id' => $deleteId]);
             adminRedirect(['success_msg' => 'deleted']);
-        } catch (PDOException $e) {
-            $error = 'Failed to delete ticker: ' . $e->getMessage();
         }
+    } catch (PDOException $e) {
+        $error = logAndFriendlyDbError($e, 'announcements_delete', 'Failed to delete announcement. Please try again.');
+    } catch (RuntimeException $e) {
+        $error = $e->getMessage();
     }
-} elseif (isset($_GET['action']) && $_GET['action'] === 'delete' && isset($_GET['id'])) {
-    $userCsrf = $_GET['csrf_token'] ?? '';
-    if (empty($userCsrf) || !hash_equals($_SESSION['csrf_token'], $userCsrf)) {
-        $error = 'Security Error: Invalid or missing CSRF token.';
-    } else {
-        try {
-            $deleteId = (int)$_GET['id'];
-            $stmt = $pdo->prepare("DELETE FROM `announcements` WHERE id = :id");
-            $stmt->execute([':id' => $deleteId]);
-            adminRedirect(['success_msg' => 'deleted']);
-        } catch (PDOException $e) {
-            $error = 'Failed to delete ticker: ' . $e->getMessage();
-        }
-    }
-}
-
-// Generate CSRF Token for Form Security
-if (empty($_SESSION['csrf_token'])) {
-    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
 // 2. SHOW QUICK SUCCESS MESSAGES POST-REDIRECT
@@ -104,46 +89,42 @@ if (isset($_GET['success_msg'])) {
 }
 
 // 3. HANDLE FORM SUBMISSIONS (ADD OR EDIT)
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && (!isset($_POST['action']) || $_POST['action'] !== 'delete')) {
-    $userCsrf = $_POST['csrf_token'] ?? '';
-    if (empty($userCsrf) || !hash_equals($_SESSION['csrf_token'], $userCsrf)) {
-        $error = 'Security Error: Invalid or missing CSRF token.';
-    } else {
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !== 'delete') {
+    try {
+        requireCsrfPost();
         $title     = trim($_POST['title'] ?? '');
         $link      = trim($_POST['link'] ?? '');
         $is_active = isset($_POST['is_active']) ? 1 : 0;
         $edit_id   = !empty($_POST['edit_id']) ? (int)$_POST['edit_id'] : null;
 
-        if (empty($title)) {
+        if ($title === '') {
             $error = 'Announcement text/title is required.';
-        } elseif ($link !== '' && preg_match('/^\s*(javascript|vbscript|data):/i', $link)) {
-            $error = 'Invalid URL format. JavaScript or unsafe URL schemes are not allowed.';
+        } elseif (!isSafeTargetUrl($link)) {
+            $error = 'Invalid URL format. Enter a valid https/http URL or safe internal page path.';
         } else {
-            try {
-                if ($edit_id) {
-                    // Update existing record
-                    $stmt = $pdo->prepare("UPDATE `announcements` SET title = :title, link = :link, is_active = :is_active WHERE id = :id");
-                    $stmt->execute([
-                        ':title'     => $title,
-                        ':link'      => $link,
-                        ':is_active' => $is_active,
-                        ':id'        => $edit_id
-                    ]);
-                    adminRedirect(['success_msg' => 'updated']);
-                } else {
-                    // Insert new record
-                    $stmt = $pdo->prepare("INSERT INTO `announcements` (title, link, is_active) VALUES (:title, :link, :is_active)");
-                    $stmt->execute([
-                        ':title'     => $title,
-                        ':link'      => $link,
-                        ':is_active' => $is_active
-                    ]);
-                    adminRedirect(['success_msg' => 'inserted']);
-                }
-            } catch (PDOException $e) {
-                $error = 'Database error: ' . $e->getMessage();
+            if ($edit_id) {
+                $stmt = $pdo->prepare("UPDATE `announcements` SET title = :title, link = :link, is_active = :is_active WHERE id = :id");
+                $stmt->execute([
+                    ':title'     => $title,
+                    ':link'      => $link,
+                    ':is_active' => $is_active,
+                    ':id'        => $edit_id
+                ]);
+                adminRedirect(['success_msg' => 'updated']);
+            } else {
+                $stmt = $pdo->prepare("INSERT INTO `announcements` (title, link, is_active) VALUES (:title, :link, :is_active)");
+                $stmt->execute([
+                    ':title'     => $title,
+                    ':link'      => $link,
+                    ':is_active' => $is_active
+                ]);
+                adminRedirect(['success_msg' => 'inserted']);
             }
         }
+    } catch (PDOException $e) {
+        $error = logAndFriendlyDbError($e, 'announcements_save', 'Could not save the announcement. Please try again.');
+    } catch (RuntimeException $e) {
+        $error = $e->getMessage();
     }
 }
 
@@ -153,7 +134,7 @@ try {
     $stmt = $pdo->query("SELECT * FROM `announcements` ORDER BY id DESC");
     $announcements = $stmt->fetchAll(PDO::FETCH_ASSOC);
 } catch (PDOException $e) {
-    // Ignore error
+    $error = $error !== '' ? $error : logAndFriendlyDbError($e, 'announcements_fetch', 'Could not load announcements.');
 }
 
 ?>
@@ -329,6 +310,11 @@ try {
         </div>
     </div>
 </div>
+
+<script src="vendor/global/global.min.js"></script>
+<script src="vendor/bootstrap-select/js/bootstrap-select.min.js"></script>
+<script src="js/custom.min.js"></script>
+<script src="js/dlabnav-init.js"></script>
 
 <script>
     var announcementModal;

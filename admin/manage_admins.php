@@ -2,38 +2,83 @@
 require_once 'auth_check.php';
 require_once 'config/db.php';
 require_once 'role_access.php';
+require_once 'includes/csrf.php';
 
 if (!isSuperAdmin()) {
     header("Location: dashboard.php");
     exit();
 }
 
-// Generate CSRF Token for Form Security
-if (empty($_SESSION['csrf_token'])) {
-    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-}
+ensureCsrfToken();
+
+$currentUserId = (int)($_SESSION['user_id'] ?? 0);
+$isHubAdminRole = function ($role): bool {
+    return in_array(strtolower(trim((string)$role)), ['super_admin', 'superadmin', 'hub_admin'], true);
+};
 
 $message = '';
 $success = false;
 
 // 1. HANDLE DELETE ACTION (POST ONLY with CSRF validation)
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action']) && $_POST['action'] === 'delete' && isset($_POST['id'])) {
-    $userCsrf = $_POST['csrf_token'] ?? '';
-    if (empty($userCsrf) || !hash_equals($_SESSION['csrf_token'], $userCsrf)) {
-        $message = 'Security Error: Invalid or missing CSRF token.';
-    } else {
-        $delId = (int)$_POST['id'];
-        $stmt = $pdo->prepare('SELECT role FROM users WHERE id = ?');
-        $stmt->execute([$delId]);
-        $uRole = $stmt->fetchColumn();
-
-        if (in_array($uRole, ['super_admin', 'superadmin', 'hub_admin'], true)) {
-            $message = 'Error: Cannot delete Hub Super Admin account.';
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'delete') {
+    try {
+        requireCsrfPost();
+        $delId = filter_var($_POST['id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$delId || $delId <= 0) {
+            $message = 'Invalid admin account selected.';
+        } elseif ($delId === $currentUserId) {
+            $message = 'Error: You cannot delete your own active account.';
         } else {
-            $stmt = $pdo->prepare('DELETE FROM users WHERE id = ?');
+            $stmt = $pdo->prepare('SELECT role FROM users WHERE id = ?');
             $stmt->execute([$delId]);
-            adminRedirect(['success_msg' => 'deleted']);
+            $uRole = $stmt->fetchColumn();
+
+            if ($uRole === false) {
+                $message = 'Admin account not found.';
+            } elseif ($isHubAdminRole($uRole)) {
+                $message = 'Error: Hub Admin accounts are protected and cannot be deleted.';
+            } else {
+                $stmt = $pdo->prepare('DELETE FROM users WHERE id = ?');
+                $stmt->execute([$delId]);
+                adminRedirect(['success_msg' => 'deleted']);
+            }
         }
+    } catch (PDOException $e) {
+        $message = logAndFriendlyDbError($e, 'manage_admins_delete', 'Could not delete the account. Please try again.');
+    } catch (RuntimeException $e) {
+        $message = $e->getMessage();
+    }
+}
+
+// 1b. HANDLE SUSPEND / ACTIVATE ACTION (POST ONLY with CSRF validation)
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'toggle_active') {
+    try {
+        requireCsrfPost();
+        $targetId = filter_var($_POST['id'] ?? null, FILTER_VALIDATE_INT);
+        $newState = isset($_POST['new_state']) ? (int)$_POST['new_state'] : null;
+        if (!$targetId || $targetId <= 0 || !in_array($newState, [0, 1], true)) {
+            $message = 'Invalid account status change request.';
+        } elseif ($targetId === $currentUserId) {
+            $message = 'Error: You cannot suspend your own active account.';
+        } else {
+            $stmt = $pdo->prepare('SELECT role FROM users WHERE id = ?');
+            $stmt->execute([$targetId]);
+            $uRole = $stmt->fetchColumn();
+
+            if ($uRole === false) {
+                $message = 'Admin account not found.';
+            } elseif ($isHubAdminRole($uRole)) {
+                $message = 'Error: Hub Admin accounts are protected and cannot be suspended.';
+            } else {
+                $stmt = $pdo->prepare('UPDATE users SET is_active = ? WHERE id = ?');
+                $stmt->execute([$newState, $targetId]);
+                adminRedirect(['success_msg' => $newState === 0 ? 'suspended' : 'activated']);
+            }
+        }
+    } catch (PDOException $e) {
+        $message = logAndFriendlyDbError($e, 'manage_admins_toggle', 'Could not update account status. Please try again.');
+    } catch (RuntimeException $e) {
+        $message = $e->getMessage();
     }
 }
 
@@ -42,35 +87,46 @@ if (isset($_GET['success_msg'])) {
 }
 
 // 2. HANDLE FORM SUBMISSIONS (ADD OR UPDATE)
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && (!isset($_POST['action']) || $_POST['action'] !== 'delete')) {
-    $userCsrf = $_POST['csrf_token'] ?? '';
-    if (empty($userCsrf) || !hash_equals($_SESSION['csrf_token'], $userCsrf)) {
-        $message = 'Security Error: Invalid or missing CSRF token.';
-    } else {
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] ?? '', ['delete', 'toggle_active'], true)) {
+    try {
+        requireCsrfPost();
         $username = trim($_POST['username'] ?? '');
         $password = trim($_POST['password'] ?? '');
         $institute_prefix = trim($_POST['institute_prefix'] ?? '');
         $edit_id = !empty($_POST['edit_id']) ? (int)$_POST['edit_id'] : null;
 
-        if ($username === '' || !isValidPrefix($institute_prefix)) {
-            $message = 'Please enter a valid username and institute prefix.';
+        if ($username === '' || !in_array($institute_prefix, $adminAllowedPrefixes, true)) {
+            $message = 'Please enter a valid username and select an institute.';
         } else {
             if ($edit_id) {
-                // Update Existing Spoke Admin
-                $checkStmt = $pdo->prepare('SELECT id FROM users WHERE username = ? AND id != ?');
-                $checkStmt->execute([$username, $edit_id]);
-                if ($checkStmt->fetch()) {
-                    $message = 'This username is already taken by another user.';
+                if ($edit_id === $currentUserId) {
+                    $message = 'Error: You cannot edit or demote your own Hub Admin account here.';
                 } else {
-                    if ($password !== '') {
-                        $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
-                        $stmt = $pdo->prepare('UPDATE users SET username = ?, password = ?, institute_prefix = ? WHERE id = ?');
-                        $stmt->execute([$username, $hashedPassword, $institute_prefix, $edit_id]);
+                    $roleStmt = $pdo->prepare('SELECT role FROM users WHERE id = ?');
+                    $roleStmt->execute([$edit_id]);
+                    $targetRole = $roleStmt->fetchColumn();
+
+                    if ($targetRole === false) {
+                        $message = 'Admin account not found.';
+                    } elseif ($isHubAdminRole($targetRole)) {
+                        $message = 'Error: Hub Admin accounts are protected and cannot be modified here.';
                     } else {
-                        $stmt = $pdo->prepare('UPDATE users SET username = ?, institute_prefix = ? WHERE id = ?');
-                        $stmt->execute([$username, $institute_prefix, $edit_id]);
+                        $checkStmt = $pdo->prepare('SELECT id FROM users WHERE username = ? AND id != ?');
+                        $checkStmt->execute([$username, $edit_id]);
+                        if ($checkStmt->fetch()) {
+                            $message = 'This username is already taken by another user.';
+                        } else {
+                            if ($password !== '') {
+                                $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
+                                $stmt = $pdo->prepare('UPDATE users SET username = ?, password = ?, institute_prefix = ? WHERE id = ?');
+                                $stmt->execute([$username, $hashedPassword, $institute_prefix, $edit_id]);
+                            } else {
+                                $stmt = $pdo->prepare('UPDATE users SET username = ?, institute_prefix = ? WHERE id = ?');
+                                $stmt->execute([$username, $institute_prefix, $edit_id]);
+                            }
+                            adminRedirect(['success_msg' => 'updated']);
+                        }
                     }
-                    adminRedirect(['success_msg' => 'updated']);
                 }
             } else {
                 // Create New Spoke Admin
@@ -83,28 +139,28 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && (!isset($_POST['action']) |
                         $message = 'This username is already registered.';
                     } else {
                         $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
-                        $stmt = $pdo->prepare('INSERT INTO users (username, password, institute_prefix, role, created_at) VALUES (?, ?, ?, ?, NOW())');
+                        $stmt = $pdo->prepare('INSERT INTO users (username, password, institute_prefix, role, is_active, created_at) VALUES (?, ?, ?, ?, 1, NOW())');
                         $stmt->execute([$username, $hashedPassword, $institute_prefix, 'admin']);
                         adminRedirect(['success_msg' => 'inserted']);
                     }
                 }
             }
         }
+    } catch (PDOException $e) {
+        $message = logAndFriendlyDbError($e, 'manage_admins_save', 'Could not save the admin account. Please try again.');
+    } catch (RuntimeException $e) {
+        $message = $e->getMessage();
     }
 }
 
-$stmt = $pdo->query('SELECT id, username, institute_prefix, role, created_at FROM users ORDER BY id ASC');
-$admins = $stmt->fetchAll(PDO::FETCH_ASSOC);
+$admins = [];
+try {
+    $stmt = $pdo->query('SELECT id, username, institute_prefix, role, is_active, created_at FROM users ORDER BY id ASC');
+    $admins = $stmt->fetchAll(PDO::FETCH_ASSOC);
+} catch (PDOException $e) {
+    $message = logAndFriendlyDbError($e, 'manage_admins_fetch', 'Could not load admin accounts.');
+}
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="utf-8">
-    <title>Manage Spoke Admin Accounts</title>
-    <link href="vendor/bootstrap-select/css/bootstrap-select.min.css" rel="stylesheet">
-    <link href="css/style.css" rel="stylesheet">
-</head>
-<body>
 <?php include 'nav_header.php'; ?>
 <?php include 'header.php'; ?>
 <?php include 'sidebar.php'; ?>
@@ -151,15 +207,21 @@ $admins = $stmt->fetchAll(PDO::FETCH_ASSOC);
                                     <th style="background-color: #bc2121 !important; color: #ffffff !important; font-weight: 600; border: none; padding: 12px 15px;">Username / Email</th>
                                     <th style="background-color: #bc2121 !important; color: #ffffff !important; font-weight: 600; border: none; padding: 12px 15px;">Assigned Institute</th>
                                     <th style="background-color: #bc2121 !important; color: #ffffff !important; font-weight: 600; border: none; padding: 12px 15px;">Role</th>
+                                    <th style="background-color: #bc2121 !important; color: #ffffff !important; font-weight: 600; border: none; padding: 12px 15px;">Status</th>
                                     <th style="background-color: #bc2121 !important; color: #ffffff !important; font-weight: 600; border: none; padding: 12px 15px;">Created At</th>
-                                    <th style="background-color: #bc2121 !important; color: #ffffff !important; font-weight: 600; border: none; padding: 12px 15px; min-width: 260px; text-align: center;">Actions</th>
+                                    <th style="background-color: #bc2121 !important; color: #ffffff !important; font-weight: 600; border: none; padding: 12px 15px; min-width: 280px; text-align: center;">Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                <?php foreach ($admins as $admin): ?>
+                                <?php foreach ($admins as $admin):
+                                    $adminId = (int)$admin['id'];
+                                    $isProtectedHub = $isHubAdminRole($admin['role']);
+                                    $isSelf = ($adminId === $currentUserId);
+                                    $isAccActive = !isset($admin['is_active']) || (int)$admin['is_active'] === 1;
+                                ?>
                                     <tr style="color: #212529; font-weight: 500;">
                                         <td style="font-weight: 900; font-size: 1.05rem; color: #0f172a; vertical-align: middle; padding-left: 1rem;">
-                                            <?= (int)$admin['id'] ?>
+                                            <?= $adminId ?>
                                         </td>
                                         <td class="text-dark align-middle"><strong><?= htmlspecialchars($admin['username']) ?></strong></td>
                                         <td class="align-middle">
@@ -172,23 +234,43 @@ $admins = $stmt->fetchAll(PDO::FETCH_ASSOC);
                                                 <?= htmlspecialchars(getRoleDisplayName($admin['role'])) ?>
                                             </span>
                                         </td>
+                                        <td class="align-middle">
+                                            <span class="badge <?= $isAccActive ? 'bg-success' : 'bg-secondary' ?>">
+                                                <?= $isAccActive ? 'Active' : 'Suspended' ?>
+                                            </span>
+                                        </td>
                                         <td class="text-dark align-middle"><small><?= htmlspecialchars($admin['created_at']) ?></small></td>
                                         <td class="text-center align-middle">
-                                            <div class="d-flex flex-row gap-2 align-items-center justify-content-center">
-                                                <button type="button" class="btn btn-primary btn-xs" style="width: 75px; background-color: #1565c0 !important; border-color: #1565c0 !important;" onclick="viewAdmin(<?= htmlspecialchars(json_encode($admin)) ?>)">
+                                            <div class="d-flex flex-row gap-2 align-items-center justify-content-center flex-wrap">
+                                                <button type="button" class="btn btn-primary btn-xs" style="background-color: #1565c0 !important; border-color: #1565c0 !important;" onclick='viewAdmin(<?= htmlspecialchars(json_encode($admin), ENT_QUOTES, "UTF-8") ?>)'>
                                                     <i class="fa fa-eye"></i> View
                                                 </button>
-                                                <button type="button" class="btn btn-warning btn-xs" style="width: 75px; background-color: #ffca28 !important; border-color: #ffca28 !important; color: #1a1a1a !important;" onclick="openEditAdminModal(<?= htmlspecialchars(json_encode($admin)) ?>)">
-                                                    <i class="fa fa-pencil"></i> Edit
-                                                </button>
-                                                 <form method="POST" action="<?= buildNavUrl('manage_admins.php') ?>" style="margin:0;" id="deleteAdminForm_<?= (int)$admin['id'] ?>">
-                                                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
-                                                     <input type="hidden" name="action" value="delete">
-                                                     <input type="hidden" name="id" value="<?= (int)$admin['id'] ?>">
-                                                     <button type="button" class="btn btn-danger btn-xs" style="width: 75px; background-color: #c62828 !important; border-color: #c62828 !important;" onclick="ANRFModal.confirm({ title: 'Delete Admin Account?', message: 'Are you sure you want to delete this account?', confirmText: 'Delete Account', onConfirm: function() { document.getElementById('deleteAdminForm_<?= (int)$admin['id'] ?>').submit(); } });">
-                                                         <i class="fa fa-trash"></i> Delete
-                                                     </button>
-                                                 </form>
+                                                <?php if ($isProtectedHub || $isSelf): ?>
+                                                    <span class="badge bg-light text-dark border px-2 py-1" title="Hub Admin accounts are protected">
+                                                        <i class="fa fa-lock me-1"></i> Hub Admin - protected
+                                                    </span>
+                                                <?php else: ?>
+                                                    <button type="button" class="btn btn-warning btn-xs" style="background-color: #ffca28 !important; border-color: #ffca28 !important; color: #1a1a1a !important;" onclick='openEditAdminModal(<?= htmlspecialchars(json_encode($admin), ENT_QUOTES, "UTF-8") ?>)'>
+                                                        <i class="fa fa-pencil"></i> Edit
+                                                    </button>
+                                                    <form method="POST" action="<?= htmlspecialchars(buildNavUrl('manage_admins.php')) ?>" style="margin:0;" id="toggleAdminForm_<?= $adminId ?>">
+                                                        <?= csrfHiddenInput() ?>
+                                                        <input type="hidden" name="action" value="toggle_active">
+                                                        <input type="hidden" name="id" value="<?= $adminId ?>">
+                                                        <input type="hidden" name="new_state" value="<?= $isAccActive ? 0 : 1 ?>">
+                                                        <button type="button" class="btn <?= $isAccActive ? 'btn-secondary' : 'btn-success' ?> btn-xs text-white" onclick="ANRFModal.confirm({ title: '<?= $isAccActive ? 'Suspend' : 'Activate' ?> Account?', message: '<?= $isAccActive ? 'Suspend' : 'Activate' ?> account <?= htmlspecialchars($admin['username'], ENT_QUOTES, 'UTF-8') ?>?', confirmText: '<?= $isAccActive ? 'Suspend' : 'Activate' ?>', onConfirm: function() { document.getElementById('toggleAdminForm_<?= $adminId ?>').submit(); } });">
+                                                            <i class="fa <?= $isAccActive ? 'fa-ban' : 'fa-check' ?>"></i> <?= $isAccActive ? 'Suspend' : 'Activate' ?>
+                                                        </button>
+                                                    </form>
+                                                    <form method="POST" action="<?= htmlspecialchars(buildNavUrl('manage_admins.php')) ?>" style="margin:0;" id="deleteAdminForm_<?= $adminId ?>">
+                                                        <?= csrfHiddenInput() ?>
+                                                        <input type="hidden" name="action" value="delete">
+                                                        <input type="hidden" name="id" value="<?= $adminId ?>">
+                                                        <button type="button" class="btn btn-danger btn-xs" style="background-color: #c62828 !important; border-color: #c62828 !important;" onclick="ANRFModal.confirm({ title: 'Delete Admin Account?', message: 'Are you sure you want to delete account <?= htmlspecialchars($admin['username'], ENT_QUOTES, 'UTF-8') ?>?', confirmText: 'Delete Account', onConfirm: function() { document.getElementById('deleteAdminForm_<?= $adminId ?>').submit(); } });">
+                                                            <i class="fa fa-trash"></i> Delete
+                                                        </button>
+                                                    </form>
+                                                <?php endif; ?>
                                             </div>
                                         </td>
                                     </tr>

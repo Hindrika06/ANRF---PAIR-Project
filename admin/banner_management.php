@@ -1,6 +1,7 @@
 <?php
 require_once 'auth_check.php';
 require_once 'role_access.php';
+require_once 'includes/csrf.php';
 requireHubAdmin();
 
 date_default_timezone_set('Asia/Kolkata');
@@ -12,9 +13,7 @@ $prefix = resolveAdminPrefix();
 $isSuper = isSuperAdmin();
 
 // Generate CSRF Token for Form Security
-if (empty($_SESSION['csrf_token'])) {
-    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-}
+ensureCsrfToken();
 
 $success = false;
 $error   = '';
@@ -66,17 +65,15 @@ try {
     // Silently handle schema check
 }
 
-// 1. HANDLE DELETE ACTION WITH SERVER-SIDE AUTHORIZATION & CSRF VALIDATION (POST & GET FALLBACK)
-if ((($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action']) && $_POST['action'] === 'delete' && isset($_POST['delete_id'])) || (isset($_GET['action']) && $_GET['action'] === 'delete' && isset($_GET['id']))) {
+// 1. HANDLE DELETE ACTION WITH SERVER-SIDE AUTHORIZATION & CSRF VALIDATION (POST ONLY)
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'delete') {
     try {
-        $isPostDelete = ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_id']));
-        $token = $isPostDelete ? ($_POST['csrf_token'] ?? '') : ($_GET['csrf_token'] ?? '');
-        
-        if (empty($token) || empty($_SESSION['csrf_token']) || !hash_equals($_SESSION['csrf_token'], $token)) {
-            throw new RuntimeException("Security Error: Invalid or missing CSRF token. Request rejected.");
-        }
+        requireCsrfPost();
 
-        $deleteId = $isPostDelete ? (int)$_POST['delete_id'] : (int)$_GET['id'];
+        $deleteId = filter_var($_POST['delete_id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$deleteId || $deleteId <= 0) {
+            throw new RuntimeException("Invalid banner selected for deletion.");
+        }
         $stmt = $pdo->prepare("SELECT * FROM `homepage_banners` WHERE id = :id");
         $stmt->execute([':id' => $deleteId]);
         $row = $stmt->fetch();
@@ -90,15 +87,17 @@ if ((($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action']) &&
             throw new RuntimeException("Security Error: You are not authorized to delete posters belonging to " . strtoupper($row['institute_prefix']));
         }
 
+        $stmt = $pdo->prepare("DELETE FROM `homepage_banners` WHERE id = :id");
+        $stmt->execute([':id' => $deleteId]);
+
         if (!empty($row['image_path']) && file_exists('../' . $row['image_path'])) {
             @unlink('../' . $row['image_path']);
         }
-
-        $stmt = $pdo->prepare("DELETE FROM `homepage_banners` WHERE id = :id");
-        $stmt->execute([':id' => $deleteId]);
         adminRedirect(['success_msg' => 'deleted']);
-    } catch (Exception $e) {
-        $error = 'Failed to delete poster: ' . $e->getMessage();
+    } catch (PDOException $e) {
+        $error = logAndFriendlyDbError($e, 'banner_delete', 'Failed to delete poster. Please try again.');
+    } catch (RuntimeException $e) {
+        $error = $e->getMessage();
     }
 }
 
@@ -179,19 +178,47 @@ function optimizeAndSavePoster($tmpPath, $destFullPath, $mimeType) {
 
 // 3. HANDLE FORM SUBMISSIONS (ADD OR UPDATE)
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && (!isset($_POST['action']) || $_POST['action'] !== 'delete')) {
+    $newUploadedFilePath = null;
     try {
         // Validate CSRF Token
-        $userCsrf = $_POST['csrf_token'] ?? '';
-        if (empty($userCsrf) || !hash_equals($_SESSION['csrf_token'], $userCsrf)) {
-            throw new RuntimeException("Security Error: Invalid CSRF token. Please refresh the page and try again.");
+        requireCsrfPost();
+
+        // Validate Explicit Form Mode: strictly 'create' or 'edit'
+        $form_mode = trim($_POST['form_mode'] ?? '');
+        if (!in_array($form_mode, ['create', 'edit'], true)) {
+            throw new RuntimeException("Invalid form operation mode. Please re-open the form and try again.");
         }
 
         $title             = trim($_POST['title'] ?? '');
         $short_description = trim($_POST['short_description'] ?? '');
         $target_url        = trim($_POST['target_url'] ?? '');
+        if (!isSafeTargetUrl($target_url)) {
+            throw new RuntimeException("Invalid Target URL. Enter an https:// or http:// URL or a safe internal page path (javascript:, data:, and vbscript: links are not allowed).");
+        }
         $display_order     = isset($_POST['display_order']) ? (int)$_POST['display_order'] : 10;
         $status            = in_array($_POST['status'] ?? 'Active', ['Active', 'Inactive']) ? $_POST['status'] : 'Active';
-        $edit_id           = !empty($_POST['edit_id']) ? (int)$_POST['edit_id'] : null;
+
+        // Edit ID validation: STRICTLY used and verified only when form_mode is 'edit'
+        $edit_id = null;
+        $existing = null;
+        if ($form_mode === 'edit') {
+            $rawEditId = filter_var($_POST['edit_id'] ?? null, FILTER_VALIDATE_INT);
+            if (!$rawEditId || $rawEditId <= 0) {
+                throw new RuntimeException("Security Error: A valid Banner ID is required for editing.");
+            }
+            $edit_id = (int)$rawEditId;
+
+            // Check Authorization and Record Existence for Existing Record BEFORE any file manipulation
+            $stmt = $pdo->prepare("SELECT * FROM `homepage_banners` WHERE id = :id");
+            $stmt->execute([':id' => $edit_id]);
+            $existing = $stmt->fetch();
+            if (!$existing) {
+                throw new RuntimeException("Banner record not found.");
+            }
+            if (!canEditInstitute($existing['institute_prefix'])) {
+                throw new RuntimeException("Security Error: You are not authorized to modify posters belonging to " . strtoupper($existing['institute_prefix']));
+            }
+        }
 
         // Server-Side Institute Isolation:
         // Super Admin can select target prefix; regular Spoke Admin is LOCKED strictly to their assigned $_SESSION['institute_prefix']
@@ -221,6 +248,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && (!isset($_POST['action']) |
             mkdir($uploadDir, 0755, true);
         }
         $imagePath = null;
+        $oldImageToDelete = null;
 
         // File Upload Handling & Security Inspection
         if (!empty($_FILES['image']['name'])) {
@@ -264,35 +292,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && (!isset($_POST['action']) |
                 throw new RuntimeException("Could not save the uploaded poster image.");
             }
             $imagePath = 'uploads/slider/' . $destFileName;
+            $newUploadedFilePath = $destFullPath;
 
-            // Clean up old image if editing
-            if ($edit_id) {
-                $stmt = $pdo->prepare("SELECT * FROM `homepage_banners` WHERE id = :id");
-                $stmt->execute([':id' => $edit_id]);
-                $oldRow = $stmt->fetch();
-                if ($oldRow) {
-                    if (!canEditInstitute($oldRow['institute_prefix'])) {
-                        throw new RuntimeException("Unauthorized: You do not have permission to edit this poster.");
-                    }
-                    if (!empty($oldRow['image_path']) && file_exists('../' . $oldRow['image_path'])) {
-                        @unlink('../' . $oldRow['image_path']);
-                    }
-                }
+            // Only queue old image for deletion when editing and a replacement was uploaded.
+            // DO NOT delete here; wait until DB update succeeds.
+            if ($form_mode === 'edit' && !empty($existing['image_path']) && $existing['image_path'] !== $imagePath) {
+                $oldImageToDelete = $existing['image_path'];
             }
         }
 
-        if ($edit_id) {
-            // Check Authorization for Existing Record
-            $stmt = $pdo->prepare("SELECT * FROM `homepage_banners` WHERE id = :id");
-            $stmt->execute([':id' => $edit_id]);
-            $existing = $stmt->fetch();
-            if (!$existing) {
-                throw new RuntimeException("Poster record not found.");
-            }
-            if (!canEditInstitute($existing['institute_prefix'])) {
-                throw new RuntimeException("Security Error: You are not authorized to modify posters belonging to " . strtoupper($existing['institute_prefix']));
-            }
-
+        if ($form_mode === 'edit') {
+            // Mode = EDIT: Update only the selected existing record
             if ($imagePath) {
                 $stmt = $pdo->prepare("
                     UPDATE `homepage_banners`
@@ -322,6 +332,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && (!isset($_POST['action']) |
                     ':id'                => $edit_id
                 ]);
             } else {
+                // Preserve existing banner's image if no new image was uploaded
                 $stmt = $pdo->prepare("
                     UPDATE `homepage_banners`
                     SET `title` = :title,
@@ -348,9 +359,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && (!isset($_POST['action']) |
                     ':id'                => $edit_id
                 ]);
             }
+
+            // Safe image cleanup: Only delete old image AFTER database update has fully succeeded
+            if (!empty($oldImageToDelete) && file_exists('../' . $oldImageToDelete)) {
+                @unlink('../' . $oldImageToDelete);
+            }
+
             adminRedirect(['success_msg' => 'updated']);
         } else {
-            // Insert New Poster
+            // Mode = CREATE: Always INSERT as a brand new separate record.
+            // Never update or overwrite any existing banner record or image.
             if (!$imagePath) {
                 throw new RuntimeException("Poster image file is required for new entries.");
             }
@@ -373,8 +391,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && (!isset($_POST['action']) |
             ]);
             adminRedirect(['success_msg' => 'inserted']);
         }
+    } catch (PDOException $e) {
+        if (!empty($newUploadedFilePath) && file_exists($newUploadedFilePath)) {
+            @unlink($newUploadedFilePath);
+        }
+        $error = logAndFriendlyDbError($e, 'banner_save', 'Could not save the homepage banner. Please try again.');
     } catch (Exception $e) {
         $error = $e->getMessage();
+        // If an exception occurred during creation or update, clean up any orphaned newly uploaded file
+        if (!empty($newUploadedFilePath) && file_exists($newUploadedFilePath)) {
+            @unlink($newUploadedFilePath);
+        }
     }
 }
 
@@ -384,8 +411,8 @@ try {
     if ($isSuper && $prefix === 'all') {
         $stmt = $pdo->query("SELECT * FROM `homepage_banners` ORDER BY display_order ASC, start_datetime DESC, id DESC");
     } else {
-        $stmt = $pdo->prepare("SELECT * FROM `homepage_banners` WHERE institute_prefix = :prefix OR institute_prefix = 'all' ORDER BY display_order ASC, start_datetime DESC, id DESC");
-        $stmt->execute([':prefix' => $prefix]);
+        $stmt = $pdo->prepare("SELECT * FROM `homepage_banners` WHERE LOWER(TRIM(COALESCE(institute_prefix, ''))) IN (:prefix, 'all', '') ORDER BY display_order ASC, start_datetime DESC, id DESC");
+        $stmt->execute([':prefix' => strtolower(trim($prefix))]);
     }
     $banners = $stmt->fetchAll(PDO::FETCH_ASSOC);
 } catch (PDOException $e) {
@@ -565,7 +592,7 @@ $nowStr = date('Y-m-d H:i:s');
                                     <tr>
                                         <td>
                                             <a href="../<?= htmlspecialchars($b['image_path']) ?>" target="_blank">
-                                                <img src="../<?= htmlspecialchars($b['image_path']) ?>" alt="Poster" style="width: 75px; height: 50px; object-fit: contain; background: #0f172a; border-radius: 6px; border: 1px solid #ddd; padding: 2px;">
+                                                <img src="../<?= htmlspecialchars($b['image_path']) ?>" alt="Poster" style="width: 75px; height: 50px; object-fit: contain; background: #f8fafc; border-radius: 6px; border: 1px solid #dee2e6; padding: 2px;">
                                             </a>
                                         </td>
                                         <td>
@@ -580,7 +607,7 @@ $nowStr = date('Y-m-d H:i:s');
                                             <?php endif; ?>
                                         </td>
                                         <td>
-                                            <span class="badge bg-secondary">
+                                            <span class="badge text-white" style="background-color: #475569;">
                                                 <?= htmlspecialchars(getInstituteLabel($b['institute_prefix'] ?? 'all')) ?>
                                             </span>
                                         </td>
@@ -634,30 +661,31 @@ $nowStr = date('Y-m-d H:i:s');
 <div class="modal fade" id="slideModal" tabindex="-1" role="dialog" aria-hidden="true">
     <div class="modal-dialog modal-xl">
         <div class="modal-content">
-            <form method="POST" action="<?= buildNavUrl('banner_management.php') ?>" enctype="multipart/form-data" id="posterForm">
+            <form method="POST" action="<?= buildNavUrl('banner_management.php') ?>" enctype="multipart/form-data" id="posterForm" autocomplete="off">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
+                <input type="hidden" name="form_mode" id="form_mode" value="create">
                 <input type="hidden" name="edit_id" id="edit_id" value="">
                 <?php if (!$isSuper): ?>
                 <input type="hidden" name="institute_prefix" value="<?= htmlspecialchars($_SESSION['institute_prefix'] ?? $prefix) ?>">
                 <?php endif; ?>
 
-                <div class="modal-header bg-primary text-white">
-                    <h5 class="modal-title text-white" id="modalTitle">Configure Event Poster / Slide</h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                <div class="modal-header" style="background: #ffffff; border-bottom: 1px solid #e2e8f0;">
+                    <h5 class="modal-title" id="modalTitle" style="color: #1e293b; font-weight: 700;">Configure Event Poster / Slide</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
 
                 <div class="modal-body">
-                    <div id="editModeHeader" class="alert alert-info d-flex align-items-center justify-content-between mb-3 py-2 px-3" style="display: none;">
+                    <div id="editModeHeader" class="alert alert-light border d-none align-items-center justify-content-between mb-3 py-2 px-3">
                         <div>
-                            <i class="fa fa-edit me-1"></i> <strong>EDIT MODE:</strong> Editing Banner Record #<span id="editModeIdDisplay"></span>
+                            <i class="fa fa-edit text-danger me-1"></i> <strong style="color: #1e293b;">EDIT MODE:</strong> Editing Banner Record #<span id="editModeIdDisplay"></span>
                         </div>
-                        <span class="badge bg-primary">Existing Image Preserved If No File Uploaded</span>
+                        <span class="badge text-white" style="background-color: #024283;">Existing Image Preserved If No File Uploaded</span>
                     </div>
 
                     <div class="row">
                         <!-- Left Column: Form Controls -->
                         <div class="col-lg-7">
-                            <h6 class="fw-bold mb-3 text-primary"><i class="fa fa-sliders-h me-1"></i> Poster Metadata & Scheduling</h6>
+                            <h6 class="fw-bold mb-3" style="color: #bc2121;"><i class="fa fa-sliders-h me-1"></i> Poster Metadata & Scheduling</h6>
 
                             <div class="mb-3">
                                 <label class="form-label font-weight-bold">Poster Title *</label>
@@ -671,7 +699,7 @@ $nowStr = date('Y-m-d H:i:s');
 
                             <div class="mb-3">
                                 <label class="form-label font-weight-bold">Target URL / Read More Link (Optional)</label>
-                                <input type="url" name="target_url" id="target_url" class="form-control" placeholder="https://example.com/register or event-detail.php" oninput="updateLivePreview()">
+                                <input type="text" name="target_url" id="target_url" class="form-control" placeholder="https://example.com/register or event-detail.php" oninput="updateLivePreview()">
                             </div>
 
                             <?php if ($isSuper): ?>
@@ -750,7 +778,7 @@ $nowStr = date('Y-m-d H:i:s');
 
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-primary" id="submitBtn"><i class="fa fa-save me-1"></i> Save Banner</button>
+                    <button type="submit" class="btn text-white" id="submitBtn" style="background-color: #bc2121; border-color: #bc2121; font-weight: 600;"><i class="fa fa-save me-1"></i> Save Banner</button>
                 </div>
             </form>
         </div>
@@ -778,10 +806,25 @@ $nowStr = date('Y-m-d H:i:s');
         return slideModalInstance;
     }
 
-    function openAddModal() {
-        document.getElementById('edit_id').value = '';
+    function resetSlideModalToCreate() {
+        var form = document.getElementById('posterForm');
+        if (form) {
+            form.reset();
+        }
+        var modeInput = document.getElementById('form_mode');
+        if (modeInput) modeInput.value = 'create';
+
+        var editIdInput = document.getElementById('edit_id');
+        if (editIdInput) editIdInput.value = '';
+
         var editHeader = document.getElementById('editModeHeader');
-        if (editHeader) editHeader.style.display = 'none';
+        if (editHeader) {
+            editHeader.classList.remove('d-flex');
+            editHeader.classList.add('d-none');
+        }
+
+        var editIdDisplay = document.getElementById('editModeIdDisplay');
+        if (editIdDisplay) editIdDisplay.innerText = '';
 
         document.getElementById('title').value = '';
         document.getElementById('short_description').value = '';
@@ -796,15 +839,31 @@ $nowStr = date('Y-m-d H:i:s');
             instSelect.value = '<?= $prefix ?>';
         }
 
-        document.getElementById('image').required = true;
-        document.getElementById('imageLabel').innerText = 'Upload Poster Image *';
-        document.getElementById('modalTitle').innerText = 'Add Homepage Banner / Poster';
+        var imageInput = document.getElementById('image');
+        if (imageInput) {
+            imageInput.value = '';
+            imageInput.required = true;
+        }
+
+        var imageLabel = document.getElementById('imageLabel');
+        if (imageLabel) imageLabel.innerText = 'Upload Poster Image *';
+
+        var modalTitle = document.getElementById('modalTitle');
+        if (modalTitle) modalTitle.innerText = 'Add Homepage Banner / Poster';
+
         var submitBtn = document.getElementById('submitBtn');
         if (submitBtn) submitBtn.innerHTML = '<i class="fa fa-plus-circle me-1"></i> Save Banner';
 
-        document.getElementById('previewImg').src = '../assets/img/1.jpg';
-        document.getElementById('previewBg').src = '../assets/img/1.jpg';
+        var previewImg = document.getElementById('previewImg');
+        var previewBg = document.getElementById('previewBg');
+        if (previewImg) previewImg.src = '../assets/img/1.jpg';
+        if (previewBg) previewBg.src = '../assets/img/1.jpg';
+
         updateLivePreview();
+    }
+
+    function openAddModal() {
+        resetSlideModalToCreate();
 
         var modal = getSlideModalInstance();
         if (modal) {
@@ -815,11 +874,18 @@ $nowStr = date('Y-m-d H:i:s');
     }
 
     function openEditModal(slide) {
-        document.getElementById('edit_id').value = slide.id;
+        var modeInput = document.getElementById('form_mode');
+        if (modeInput) modeInput.value = 'edit';
+
+        var editIdInput = document.getElementById('edit_id');
+        if (editIdInput) editIdInput.value = slide.id;
+
         var editHeader = document.getElementById('editModeHeader');
         if (editHeader) {
-            editHeader.style.display = 'flex';
-            document.getElementById('editModeIdDisplay').innerText = slide.id;
+            editHeader.classList.remove('d-none');
+            editHeader.classList.add('d-flex');
+            var editIdDisplay = document.getElementById('editModeIdDisplay');
+            if (editIdDisplay) editIdDisplay.innerText = slide.id;
         }
 
         document.getElementById('title').value = slide.title || slide.caption || '';
@@ -836,19 +902,31 @@ $nowStr = date('Y-m-d H:i:s');
 
         document.getElementById('display_order').value = slide.display_order;
         document.getElementById('status').value = slide.status;
-        document.getElementById('image').required = false;
-        document.getElementById('imageLabel').innerText = 'Replace Poster Image (Optional)';
-        document.getElementById('modalTitle').innerText = 'Edit Homepage Banner / Poster (ID: #' + slide.id + ')';
+
+        var imageInput = document.getElementById('image');
+        if (imageInput) {
+            imageInput.value = '';
+            imageInput.required = false;
+        }
+
+        var imageLabel = document.getElementById('imageLabel');
+        if (imageLabel) imageLabel.innerText = 'Replace Poster Image (Optional)';
+
+        var modalTitle = document.getElementById('modalTitle');
+        if (modalTitle) modalTitle.innerText = 'Edit Homepage Banner / Poster (ID: #' + slide.id + ')';
+
         var submitBtn = document.getElementById('submitBtn');
         if (submitBtn) submitBtn.innerHTML = '<i class="fa fa-sync-alt me-1"></i> Update Banner';
 
+        var previewImg = document.getElementById('previewImg');
+        var previewBg = document.getElementById('previewBg');
         if (slide.image_path) {
             var fullImgSrc = '../' + slide.image_path;
-            document.getElementById('previewImg').src = fullImgSrc;
-            document.getElementById('previewBg').src = fullImgSrc;
+            if (previewImg) previewImg.src = fullImgSrc;
+            if (previewBg) previewBg.src = fullImgSrc;
         } else {
-            document.getElementById('previewImg').src = '../assets/img/1.jpg';
-            document.getElementById('previewBg').src = '../assets/img/1.jpg';
+            if (previewImg) previewImg.src = '../assets/img/1.jpg';
+            if (previewBg) previewBg.src = '../assets/img/1.jpg';
         }
 
         updateLivePreview();
@@ -860,6 +938,42 @@ $nowStr = date('Y-m-d H:i:s');
             $('#slideModal').modal('show');
         }
     }
+
+    // Auto-reset modal state upon dismissal to avoid leaking edit state
+    document.addEventListener('DOMContentLoaded', function () {
+        var modalEl = document.getElementById('slideModal');
+        if (modalEl) {
+            modalEl.addEventListener('hidden.bs.modal', function () {
+                resetSlideModalToCreate();
+            });
+        }
+
+        var form = document.getElementById('posterForm');
+        if (form) {
+            form.addEventListener('submit', function (e) {
+                var mode = document.getElementById('form_mode').value;
+                var editId = document.getElementById('edit_id').value;
+                var imageInput = document.getElementById('image');
+
+                if (mode === 'create') {
+                    // Guaranteed protection: clear edit_id so create cannot accidentally target existing records
+                    document.getElementById('edit_id').value = '';
+                    if (!imageInput.files || imageInput.files.length === 0) {
+                        e.preventDefault();
+                        alert('Please upload a poster image for the new banner.');
+                        imageInput.focus();
+                        return false;
+                    }
+                } else if (mode === 'edit') {
+                    if (!editId || parseInt(editId, 10) <= 0) {
+                        e.preventDefault();
+                        alert('Security Error: Missing banner ID for update operation.');
+                        return false;
+                    }
+                }
+            });
+        }
+    });
 
     function previewSelectedImage(input) {
         if (input.files && input.files[0]) {
@@ -922,11 +1036,24 @@ $nowStr = date('Y-m-d H:i:s');
 
     function viewBanner(b) {
         var titleText = b.title || b.caption || 'Poster #' + b.id;
+        var computedState = 'Active';
+        if ((b.status || '') === 'Inactive') {
+            computedState = 'Inactive';
+        } else {
+            var nowMs = Date.now();
+            var startMs = b.start_datetime ? new Date(b.start_datetime.replace(' ', 'T')).getTime() : null;
+            var endMs   = b.end_datetime ? new Date(b.end_datetime.replace(' ', 'T')).getTime() : null;
+            if (endMs && !isNaN(endMs) && endMs < nowMs) {
+                computedState = 'Expired';
+            } else if (startMs && !isNaN(startMs) && startMs > nowMs) {
+                computedState = 'Scheduled';
+            }
+        }
         openKpiRecordViewModal({
             moduleTitle: 'Homepage Banner / Poster Details',
             recordTitle: titleText,
             institutePrefix: b.institute_prefix || 'all',
-            extraStatus: b.status || 'Active',
+            extraStatus: computedState,
             fields: [
                 { label: 'Poster Title', value: titleText, type: 'text', icon: 'fa-solid fa-heading' },
                 { label: 'Short Description', value: b.short_description || 'None', type: 'longtext', icon: 'fa-solid fa-align-left' },
@@ -936,7 +1063,8 @@ $nowStr = date('Y-m-d H:i:s');
                 { label: 'Start Date & Time (IST)', value: b.start_datetime || 'Immediate', icon: 'fa-solid fa-play' },
                 { label: 'End Date & Time (IST)', value: b.end_datetime || 'No Expiration', icon: 'fa-solid fa-stop' },
                 { label: 'Display Order', value: b.display_order || 10, icon: 'fa-solid fa-arrow-down-short-wide' },
-                { label: 'Status', value: b.status || 'Active', type: 'badge', icon: 'fa-solid fa-toggle-on' },
+                { label: 'Database Status', value: b.status || 'Active', type: 'text', icon: 'fa-solid fa-toggle-on' },
+                { label: 'Schedule State', value: computedState, type: 'badge', icon: 'fa-solid fa-circle-dot' },
                 { label: 'Created At', value: b.created_at || 'N/A', icon: 'fa-solid fa-clock' }
             ]
         });

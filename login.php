@@ -35,14 +35,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($username === '' || $password === '') {
         $error = "Please fill in all fields.";
     } else {
-        $stmt = $pdo->prepare("SELECT id, username, password, institute_prefix, role FROM users WHERE LOWER(username) = LOWER(?) OR username = ?");
+        $stmt = $pdo->prepare("SELECT * FROM users WHERE LOWER(username) = LOWER(?) OR username = ?");
         $stmt->execute([$username, $username]);
 
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
         // SEC-03: Authenticate strictly via password_verify(). Plaintext fallback removed.
         if ($row && !empty($row['role']) && password_verify($password, $row['password'])) {
-            $role = $row['role'];
+            if (array_key_exists('is_active', $row) && (int)$row['is_active'] === 0) {
+                $error = "Your account has been suspended. Please contact the Hub Administrator.";
+            } else {
+                $role = $row['role'];
 
             // Generate cryptographically secure post-authentication tab-isolated session ID (prevents session fixation)
             $tabToken = bin2hex(random_bytes(32));
@@ -62,6 +65,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             header("Location: admin/dashboard.php?tab_token=" . urlencode($tabToken));
             exit();
+            }
         } else {
             // SEC-04 / Security Hardening: Generic error message to prevent user enumeration
             $error = "Invalid username/email or password.";
@@ -244,6 +248,10 @@ $pageTitle = "Admin Portal Login | ANRF–PAIR Project";
 
         <?php if (isset($_GET['timeout']) && $_GET['timeout'] === '1'): ?>
             <div class="alert-custom">Your session has expired due to 30 minutes of inactivity. Please log in again.</div>
+        <?php endif; ?>
+
+        <?php if (isset($_GET['suspended']) && $_GET['suspended'] === '1'): ?>
+            <div class="alert-custom">Your account has been suspended. Please contact the Hub Administrator.</div>
         <?php endif; ?>
 
         <?php if (isset($_GET['registered']) && $_GET['registered'] === '1'): ?>

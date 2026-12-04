@@ -1,6 +1,7 @@
 <?php
 require_once 'auth_check.php';
 require_once 'role_access.php';
+require_once 'includes/csrf.php';
 
 // Auth Guard: Only Super Admin / Hub Admin can manage drive event links
 if (!isSuperAdmin()) {
@@ -15,15 +16,7 @@ if (!isValidPrefix($prefix)) {
 }
 
 // Generate CSRF Token for Form Security
-if (empty($_SESSION['csrf_token'])) {
-    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-}
-
-$prefix = resolveAdminPrefix($_GET['prefix'] ?? null);
-
-if (!isValidPrefix($prefix)) {
-    die('Invalid institute configuration. Please contact admin.');
-}
+ensureCsrfToken();
 
 // ── Database ────────────────────────────────────────────────────────────────
 require_once 'config/db.php';
@@ -54,24 +47,29 @@ try {
     // ignore table creation errors silently
 }
 
-$targetPrefix = ($prefix === 'all') ? 'uoh' : $prefix;
-$table = "{$targetPrefix}_gallery_events";
+$targetPrefix = ($prefix === 'all') ? '' : $prefix;
+$table = $targetPrefix !== '' ? "{$targetPrefix}_gallery_events" : "uoh_gallery_events";
 
-// 1. HANDLE DELETE
-if (isset($_GET['action']) && $_GET['action'] === 'delete' && isset($_GET['id'])) {
-    $deletePrefix = $_GET['record_prefix'] ?? $prefix;
-    if ($deletePrefix === 'all') { $deletePrefix = 'uoh'; }
-    if (!isValidPrefix($deletePrefix) || !canEditInstitute($deletePrefix)) {
-        $error = 'You are not allowed to delete records for this institute.';
-    } else {
-        try {
+// 1. HANDLE DELETE (POST ONLY with CSRF validation)
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'delete') {
+    try {
+        requireCsrfPost();
+        $deleteId = filter_var($_POST['delete_id'] ?? null, FILTER_VALIDATE_INT);
+        $deletePrefix = trim($_POST['target_institute'] ?? '');
+        if (!$deleteId || $deleteId <= 0) {
+            $error = 'Invalid event record selected for deletion.';
+        } elseif (!in_array($deletePrefix, $adminAllowedPrefixes, true) || !canEditInstitute($deletePrefix)) {
+            $error = 'You are not allowed to delete records for this institute.';
+        } else {
             $deleteTable = "{$deletePrefix}_gallery_events";
             $stmt = $pdo->prepare("DELETE FROM `$deleteTable` WHERE id = :id");
-            $stmt->execute([':id' => (int)$_GET['id']]);
+            $stmt->execute([':id' => $deleteId]);
             adminRedirect(['success_msg' => 'deleted']);
-        } catch (PDOException $e) {
-            $error = 'Failed to delete record: ' . $e->getMessage();
         }
+    } catch (PDOException $e) {
+        $error = logAndFriendlyDbError($e, 'gallery_delete', 'Failed to delete the drive event link. Please try again.');
+    } catch (RuntimeException $e) {
+        $error = $e->getMessage();
     }
 }
 
@@ -80,68 +78,74 @@ if (isset($_GET['success_msg'])) {
     $success = true;
 }
 
-// 3. HANDLE FORM SUBMISSIONS
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
-    $userCsrf = $_POST['csrf_token'] ?? '';
-    if (empty($userCsrf) || !hash_equals($_SESSION['csrf_token'], $userCsrf)) {
-        $error = 'Security Error: Invalid or missing CSRF token.';
-    } else {
+// 3. HANDLE FORM SUBMISSIONS (ADD OR EDIT)
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !== 'delete') {
+    try {
+        requireCsrfPost();
         $event_name        = trim($_POST['event_name']        ?? '');
         $coordinator_name  = trim($_POST['coordinator_name']  ?? '');
-        $event_date        = $_POST['event_date']             ?? '';
+        $event_date        = trim($_POST['event_date']        ?? '');
         $photos_drive_link = trim($_POST['photos_drive_link'] ?? '');
         $category          = trim($_POST['category']          ?? 'General');
         $description       = trim($_POST['description']       ?? '');
         $edit_id           = !empty($_POST['edit_id']) ? (int)$_POST['edit_id'] : null;
 
-        $formPrefix = !empty($_POST['target_institute']) && isValidPrefix($_POST['target_institute']) ? $_POST['target_institute'] : $targetPrefix;
-        if (!canEditInstitute($formPrefix)) {
+        $requestedInst = trim($_POST['target_institute'] ?? '');
+        if ($requestedInst === '' && $prefix !== 'all') {
+            $requestedInst = $prefix;
+        }
+
+        if ($event_name === '') {
+            $error = 'Event Name is required.';
+        } elseif (!in_array($requestedInst, $adminAllowedPrefixes, true)) {
+            $error = 'Please select a valid target institute.';
+        } elseif (!canEditInstitute($requestedInst)) {
             $error = 'You are not allowed to update records for this institute.';
         } else {
-            try {
-                $postTable = "{$formPrefix}_gallery_events";
-                if ($edit_id) {
-                    $stmt = $pdo->prepare("
-                        UPDATE `$postTable` SET
-                            event_name        = :event_name,
-                            coordinator_name  = :coordinator_name,
-                            event_date        = :event_date,
-                            photos_drive_link = :photos_drive_link,
-                            category          = :category,
-                            description       = :description
-                        WHERE id = :id
-                    ");
-                    $stmt->execute([
-                        ':event_name'        => $event_name,
-                        ':coordinator_name'  => $coordinator_name,
-                        ':event_date'        => $event_date ?: null,
-                        ':photos_drive_link' => $photos_drive_link,
-                        ':category'          => $category,
-                        ':description'       => $description,
-                        ':id'                => $edit_id,
-                    ]);
-                    adminRedirect(['success_msg' => 'updated']);
-                } else {
-                    $stmt = $pdo->prepare("
-                        INSERT INTO `$postTable`
-                            (event_name, coordinator_name, event_date, photos_drive_link, category, description, created_at)
-                        VALUES
-                            (:event_name, :coordinator_name, :event_date, :photos_drive_link, :category, :description, NOW())
-                    ");
-                    $stmt->execute([
-                        ':event_name'        => $event_name,
-                        ':coordinator_name'  => $coordinator_name,
-                        ':event_date'        => $event_date ?: null,
-                        ':photos_drive_link' => $photos_drive_link,
-                        ':category'          => $category,
-                        ':description'       => $description,
-                    ]);
-                    adminRedirect(['success_msg' => 'inserted']);
-                }
-            } catch (PDOException $e) {
-                $error = 'Database error: ' . $e->getMessage();
+            $postTable = "{$requestedInst}_gallery_events";
+            if ($edit_id) {
+                $stmt = $pdo->prepare("
+                    UPDATE `$postTable` SET
+                        event_name        = :event_name,
+                        coordinator_name  = :coordinator_name,
+                        event_date        = :event_date,
+                        photos_drive_link = :photos_drive_link,
+                        category          = :category,
+                        description       = :description
+                    WHERE id = :id
+                ");
+                $stmt->execute([
+                    ':event_name'        => $event_name,
+                    ':coordinator_name'  => $coordinator_name,
+                    ':event_date'        => $event_date ?: null,
+                    ':photos_drive_link' => $photos_drive_link,
+                    ':category'          => $category,
+                    ':description'       => $description,
+                    ':id'                => $edit_id,
+                ]);
+                adminRedirect(['success_msg' => 'updated']);
+            } else {
+                $stmt = $pdo->prepare("
+                    INSERT INTO `$postTable`
+                        (event_name, coordinator_name, event_date, photos_drive_link, category, description, created_at)
+                    VALUES
+                        (:event_name, :coordinator_name, :event_date, :photos_drive_link, :category, :description, NOW())
+                ");
+                $stmt->execute([
+                    ':event_name'        => $event_name,
+                    ':coordinator_name'  => $coordinator_name,
+                    ':event_date'        => $event_date ?: null,
+                    ':photos_drive_link' => $photos_drive_link,
+                    ':category'          => $category,
+                    ':description'       => $description,
+                ]);
+                adminRedirect(['success_msg' => 'inserted']);
             }
         }
+    } catch (PDOException $e) {
+        $error = logAndFriendlyDbError($e, 'gallery_save', 'Could not save the drive event link. Please try again.');
+    } catch (RuntimeException $e) {
+        $error = $e->getMessage();
     }
 }
 
@@ -161,7 +165,7 @@ try {
         $events = $stmt->fetchAll();
     }
 } catch (PDOException $e) {
-    $error = 'Could not load data records: ' . $e->getMessage();
+    $error = logAndFriendlyDbError($e, 'gallery_fetch', 'Could not load gallery event links. Please refresh and try again.');
 }
 
 $total_records = count($events);
@@ -522,6 +526,7 @@ $total_categories   = count($categories_count);
                                                              data-bs-toggle="modal"
                                                              data-bs-target="#galleryModal"
                                                              data-id="<?= $ev['id'] ?>"
+                                                             data-institute="<?= htmlspecialchars($ev['institute_prefix'] ?? $prefix) ?>"
                                                              data-event="<?= htmlspecialchars($ev['event_name']) ?>"
                                                              data-coordinator="<?= htmlspecialchars($ev['coordinator_name'] ?? '') ?>"
                                                              data-date="<?= $ev['event_date'] ?? '' ?>"
@@ -534,6 +539,7 @@ $total_categories   = count($categories_count);
                                                      <button type="button"
                                                              class="btn btn-danger btn-xs delete-confirm-trigger"
                                                              data-id="<?= $ev['id'] ?>"
+                                                             data-name="<?= htmlspecialchars($ev['event_name'] ?: 'this event') ?>"
                                                              data-record-prefix="<?= htmlspecialchars($ev['institute_prefix'] ?? $prefix) ?>"
                                                              title="Delete Record">
                                                          <i class="fa fa-trash"></i> Delete
@@ -574,10 +580,25 @@ $total_categories   = count($categories_count);
                     </h5>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
                 </div>
-                <form method="POST" id="modalForm" action="<?= buildNavUrl('gallery.php') ?>">
-                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
+                <form method="POST" id="modalForm" action="<?= htmlspecialchars(buildNavUrl('gallery.php')) ?>">
+                    <?= csrfHiddenInput() ?>
                     <div class="modal-body">
                         <input type="hidden" name="edit_id" id="modal_edit_id">
+                        <input type="hidden" name="target_institute" id="modal_target_institute" value="<?= htmlspecialchars($prefix !== 'all' ? $prefix : '') ?>">
+
+                        <?php if ($prefix === 'all'): ?>
+                        <div class="row" id="modal_institute_row">
+                            <div class="col-md-12 mb-3">
+                                <label for="modal_institute_select" class="form-label form-label-grey">Institute <span class="text-danger">*</span></label>
+                                <select id="modal_institute_select" class="form-select" required>
+                                    <option value="">-- Select Institute --</option>
+                                    <?php foreach ($adminAllowedPrefixes as $pfx): ?>
+                                        <option value="<?= htmlspecialchars($pfx) ?>"><?= htmlspecialchars(getInstituteFullName($pfx)) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                        </div>
+                        <?php endif; ?>
 
                         <div class="row">
                             <div class="col-md-8 mb-3">
@@ -638,26 +659,30 @@ $total_categories   = count($categories_count);
         </div>
     </div>
 
-    <!-- ── DELETE CONFIRMATION MODAL ── -->
+    <!-- ── DELETE CONFIRMATION MODAL (POST + CSRF) ── -->
     <div class="modal fade" id="deleteConfirmationModal" tabindex="-1" aria-labelledby="deleteModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-sm">
             <div class="modal-content">
-                <div class="modal-header border-0">
-                    <h5 class="modal-title text-dark" id="deleteModalLabel">Confirm Deletion</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body py-2 text-dark" style="font-size: 13px;">
-                    Are you sure you want to permanently delete this gallery event record? This cannot be undone.
-                </div>
-                <div class="modal-footer border-0">
-                    <button type="button" class="btn btn-sm btn-light" data-bs-dismiss="modal">Cancel</button>
-                    <a href="#" id="modalDeleteExecutionLink" class="btn btn-sm btn-danger text-white">Delete Record</a>
-                </div>
+                <form method="POST" action="<?= htmlspecialchars(buildNavUrl('gallery.php')) ?>" id="galleryDeleteForm">
+                    <?= csrfHiddenInput() ?>
+                    <input type="hidden" name="action" value="delete">
+                    <input type="hidden" name="delete_id" id="delete_event_id" value="">
+                    <input type="hidden" name="target_institute" id="delete_target_institute" value="">
+                    <div class="modal-header border-0">
+                        <h5 class="modal-title text-dark" id="deleteModalLabel">Confirm Deletion</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body py-2 text-dark" style="font-size: 13px;" id="deleteModalMessage">
+                        Are you sure you want to permanently delete this gallery event record? This cannot be undone.
+                    </div>
+                    <div class="modal-footer border-0">
+                        <button type="button" class="btn btn-sm btn-light" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-sm btn-danger text-white">Delete Record</button>
+                    </div>
+                </form>
             </div>
         </div>
     </div>
-
-    <?php include 'includes/view_modal.php'; ?>
 </div>
 
 <script src="vendor/global/global.min.js"></script>
@@ -701,9 +726,14 @@ document.addEventListener("DOMContentLoaded", function () {
     const modalTitle   = document.getElementById('galleryModalLabel');
     const modalSubmitBtn = document.getElementById('modalSubmitBtn');
     const modalForm    = document.getElementById('modalForm');
+    const targetInstHidden = document.getElementById('modal_target_institute');
+    const instSelect = document.getElementById('modal_institute_select');
+    const activePagePrefix = "<?= htmlspecialchars($prefix, ENT_QUOTES, 'UTF-8') ?>";
 
     const deleteTriggers = document.querySelectorAll('.delete-confirm-trigger');
-    const modalDeleteLink = document.getElementById('modalDeleteExecutionLink');
+    const deleteEventIdInput = document.getElementById('delete_event_id');
+    const deleteTargetInstInput = document.getElementById('delete_target_institute');
+    const deleteModalMessage = document.getElementById('deleteModalMessage');
     const bsDeleteModal  = new bootstrap.Modal(document.getElementById('deleteConfirmationModal'));
 
     const datePicker = flatpickr("#modal_event_date", {
@@ -712,6 +742,14 @@ document.addEventListener("DOMContentLoaded", function () {
         altInput:   true,
         altFormat:  "d M, Y"
     });
+
+    if (instSelect) {
+        instSelect.addEventListener('change', function () {
+            if (targetInstHidden) {
+                targetInstHidden.value = this.value;
+            }
+        });
+    }
 
     function enableForm() {
         modalForm.querySelectorAll('input, textarea, select').forEach(el => {
@@ -731,6 +769,14 @@ document.addEventListener("DOMContentLoaded", function () {
             modalForm.reset();
             datePicker.clear();
             document.getElementById('modal_edit_id').value = '';
+            if (instSelect) {
+                instSelect.disabled = false;
+                instSelect.required = true;
+                instSelect.value = '';
+                if (targetInstHidden) targetInstHidden.value = '';
+            } else if (targetInstHidden) {
+                targetInstHidden.value = (activePagePrefix !== 'all') ? activePagePrefix : '';
+            }
             modalTitle.innerHTML = '<i class="fa-solid fa-camera me-2"></i>Add Gallery Event';
             modalSubmitBtn.innerText = 'Save Event';
             modalSubmitBtn.style.display = 'block';
@@ -741,6 +787,7 @@ document.addEventListener("DOMContentLoaded", function () {
     editButtons.forEach(btn => {
         btn.addEventListener('click', function () {
             const isViewOnly = this.getAttribute('data-view-only') === 'true';
+            const rowInst = this.getAttribute('data-institute') || (activePagePrefix !== 'all' ? activePagePrefix : '');
 
             document.getElementById('modal_edit_id').value           = this.getAttribute('data-id');
             document.getElementById('modal_event_name').value        = this.getAttribute('data-event');
@@ -748,6 +795,7 @@ document.addEventListener("DOMContentLoaded", function () {
             document.getElementById('modal_photos_drive_link').value = this.getAttribute('data-drive');
             document.getElementById('modal_category').value          = this.getAttribute('data-category');
             document.getElementById('modal_description').value       = this.getAttribute('data-description');
+            if (targetInstHidden) targetInstHidden.value = rowInst;
 
             const dateVal = this.getAttribute('data-date');
             if (dateVal) {
@@ -765,31 +813,11 @@ document.addEventListener("DOMContentLoaded", function () {
                 modalSubmitBtn.innerText = 'Save Changes';
                 modalSubmitBtn.style.display = 'block';
                 enableForm();
-            }
-        });
-    });
-
-    const viewKpiBtns = document.querySelectorAll('.view-kpi-btn');
-    viewKpiBtns.forEach(btn => {
-        btn.addEventListener('click', function() {
-            try {
-                const rec = JSON.parse(this.getAttribute('data-record'));
-                openKpiRecordViewModal({
-                    moduleTitle: 'Drive Event Link Details',
-                    recordTitle: rec.event_name,
-                    institutePrefix: rec.institute_prefix || '<?= $prefix ?>',
-                    fields: [
-                        { label: 'Event Name', value: rec.event_name, type: 'text', icon: 'fa-solid fa-calendar-star' },
-                        { label: 'Coordinator / PI', value: rec.coordinator_name || 'None', icon: 'fa-solid fa-user-tie' },
-                        { label: 'Event Date', value: rec.event_date || 'N/A', icon: 'fa-solid fa-calendar' },
-                        { label: 'Category', value: rec.category || 'General', icon: 'fa-solid fa-tag' },
-                        { label: 'Google Drive Link', value: rec.photos_drive_link || 'None', type: rec.photos_drive_link ? 'link' : 'text', linkText: 'Open Google Drive Folder', icon: 'fa-brands fa-google-drive' },
-                        { label: 'Description', value: rec.description || 'None', type: 'longtext', icon: 'fa-solid fa-align-left' },
-                        { label: 'Created At', value: rec.created_at || 'N/A', icon: 'fa-solid fa-clock' }
-                    ]
-                });
-            } catch (e) {
-                console.error(e);
+                if (instSelect) {
+                    instSelect.value = rowInst;
+                    instSelect.disabled = true; // Keep record bound to its source institute table
+                    instSelect.required = false;
+                }
             }
         });
     });
@@ -798,14 +826,13 @@ document.addEventListener("DOMContentLoaded", function () {
         btn.addEventListener('click', function (e) {
             e.preventDefault();
             const id = this.getAttribute('data-id');
-            const recordPrefix = this.getAttribute('data-record-prefix') || this.getAttribute('data-prefix');
-            const urlParams = new URLSearchParams(window.location.search);
-            urlParams.set('action', 'delete');
-            urlParams.set('id', id);
-            if (recordPrefix) {
-                urlParams.set('record_prefix', recordPrefix);
+            const recordPrefix = this.getAttribute('data-record-prefix') || this.getAttribute('data-prefix') || (activePagePrefix !== 'all' ? activePagePrefix : '');
+            const itemName = this.getAttribute('data-name') || 'this event';
+            if (deleteEventIdInput) deleteEventIdInput.value = id;
+            if (deleteTargetInstInput) deleteTargetInstInput.value = recordPrefix;
+            if (deleteModalMessage) {
+                deleteModalMessage.textContent = `Are you sure you want to permanently delete "${itemName}"? This cannot be undone.`;
             }
-            modalDeleteLink.setAttribute('href', '?' + urlParams.toString());
             bsDeleteModal.show();
         });
     });
