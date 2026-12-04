@@ -365,7 +365,7 @@ include 'loader.php';
 <style>
     .pages-stat-card.purple { background: #024283; }
     .pages-stat-card.green { background: #047857; }
-    .pages-stat-card.slate { background: #475569; }
+    .pages-stat-card.slate { background: #0b2e5c; }
 </style>
 
 <div id="main-wrapper" class="view-team">
@@ -472,19 +472,19 @@ include 'loader.php';
                                     <td data-label="Order">
                                         <div class="d-inline-flex align-items-center gap-1">
                                             <span class="drag-handle px-1" title="Drag row to reorder" aria-label="Drag to reorder"><i class="fa-solid fa-grip-vertical" aria-hidden="true"></i></span>
-                                            <span class="badge bg-light text-dark border team-order-badge"><?= (int)$row['display_order'] ?></span>
+                                            <span class="badge bg-white team-order-badge" style="color: #024283; border: 1px solid #024283;"><?= (int)$row['display_order'] ?></span>
                                         </div>
                                     </td>
                                     <td data-label="Photo">
-                                        <img src="<?= htmlspecialchars($photo) ?>" alt="<?= htmlspecialchars($row['full_name']) ?>" style="width:42px; height:42px; object-fit:cover; border-radius:50%; border:2px solid #e2e8f0;">
+                                        <img src="<?= htmlspecialchars($photo) ?>" alt="<?= htmlspecialchars($row['full_name']) ?>" style="width:42px; height:42px; object-fit:cover; border-radius:50%; border:2px solid #024283;">
                                     </td>
                                     <td data-label="Full Name">
                                         <strong class="text-dark d-block"><?= htmlspecialchars($row['full_name']) ?></strong>
-                                        <?php if (!empty($row['email'])): ?><small class="text-muted"><?= htmlspecialchars($row['email']) ?></small><?php endif; ?>
+                                        <?php if (!empty($row['email'])): ?><small style="color: #000000;"><?= htmlspecialchars($row['email']) ?></small><?php endif; ?>
                                     </td>
                                     <td data-label="Designation">
                                         <span class="d-block fw-semibold text-dark"><?= htmlspecialchars($row['designation']) ?></span>
-                                        <small class="text-muted"><?= htmlspecialchars($row['university']) ?></small>
+                                        <small style="color: #000000;"><?= htmlspecialchars($row['university']) ?></small>
                                     </td>
                                     <td data-label="Department"><?= htmlspecialchars($row['department'] ?: '—') ?></td>
                                     <td data-label="Status">
@@ -594,8 +594,8 @@ include 'loader.php';
                         <div class="col-md-12 mb-3">
                             <label for="modal_profile_image" class="form-label text-dark fw-semibold">Profile Photo</label>
                             <div class="d-flex align-items-center gap-3 flex-wrap">
-                                <div id="teamPhotoPreviewWrap" class="d-none align-items-center gap-2 border rounded p-2 bg-light">
-                                    <img id="teamPhotoPreviewImg" src="" alt="Current profile photo" style="width: 56px; height: 56px; object-fit: cover; border-radius: 50%; border: 2px solid #cbd5e1;">
+                                <div id="teamPhotoPreviewWrap" class="d-none align-items-center gap-2 border rounded p-2 bg-white">
+                                    <img id="teamPhotoPreviewImg" src="" alt="Current profile photo" style="width: 56px; height: 56px; object-fit: cover; border-radius: 50%; border: 2px solid #024283;">
                                     <div id="teamRemovePhotoWrap" class="form-check mb-0 d-none">
                                         <input class="form-check-input" type="checkbox" name="remove_photo" id="modal_remove_photo" value="1">
                                         <label class="form-check-label small text-danger fw-semibold" for="modal_remove_photo">Remove photo</label>
@@ -609,9 +609,9 @@ include 'loader.php';
                         </div>
                     </div>
 
-                    <details id="teamProfileLinksSection" class="border rounded p-3 bg-light mt-2">
+                    <details id="teamProfileLinksSection" class="border rounded p-3 bg-white mt-2">
                         <summary class="fw-semibold text-dark" style="cursor: pointer;">
-                            <i class="fa-solid fa-address-book me-1 text-secondary" aria-hidden="true"></i> Profile Links &amp; Biography <small class="text-muted fw-normal">(Optional: Email, Phone, Research Area, LinkedIn, Scholar, ORCID)</small>
+                            <i class="fa-solid fa-address-book me-1" style="color: #024283;" aria-hidden="true"></i> Profile Links &amp; Biography <small class="fw-normal" style="color: #000000;">(Optional: Email, Phone, Research Area, LinkedIn, Scholar, ORCID)</small>
                         </summary>
                         <div class="row mt-3">
                             <div class="col-md-6 mb-3">
@@ -652,7 +652,7 @@ include 'loader.php';
                     </details>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button>
+                    <button type="button" class="btn btn-cancel-blue" data-bs-dismiss="modal">Close</button>
                     <button type="submit" class="btn btn-pages-primary" id="modalSubmitBtn" data-loading-text="Saving...">Save Member</button>
                 </div>
             </form>

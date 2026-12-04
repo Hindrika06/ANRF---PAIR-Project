@@ -352,7 +352,7 @@ $isFiltered = ($search !== '' || $filterCategory !== '' || $filterInstitute !== 
                                         <td data-label="Event Name">
                                             <strong class="text-dark d-block"><?= htmlspecialchars($ev['event_name'] ?: 'Unnamed Event') ?></strong>
                                             <?php if (!empty($ev['description'])): ?>
-                                            <small class="text-muted"><?= htmlspecialchars(mb_substr($ev['description'], 0, 70)) ?><?= mb_strlen($ev['description']) > 70 ? '&hellip;' : '' ?></small>
+                                            <small style="color: #000000;"><?= htmlspecialchars(mb_substr($ev['description'], 0, 70)) ?><?= mb_strlen($ev['description']) > 70 ? '&hellip;' : '' ?></small>
                                             <?php endif; ?>
                                         </td>
                                         <?php if ($prefix === 'all'): ?>
@@ -375,7 +375,7 @@ $isFiltered = ($search !== '' || $filterCategory !== '' || $filterInstitute !== 
                                                 <i class="fa-brands fa-google-drive"></i> Open Folder
                                             </a>
                                             <?php else: ?>
-                                            <span class="text-muted small fst-italic">No link added</span>
+                                            <span class="small fst-italic" style="color: #000000;">No link added</span>
                                             <?php endif; ?>
                                         </td>
                                         <td data-label="Actions" class="text-end">
@@ -496,11 +496,11 @@ $isFiltered = ($search !== '' || $filterCategory !== '' || $filterInstitute !== 
                                 </label>
                                 <div class="input-group">
                                     <input type="url" name="photos_drive_link" id="modal_photos_drive_link" class="form-control" value="<?= htmlspecialchars($formValues['photos_drive_link']) ?>" placeholder="https://drive.google.com/drive/folders/...">
-                                    <button type="button" class="btn btn-outline-secondary" id="testDriveLinkBtn" title="Test link in a new tab">
+                                    <button type="button" class="btn btn-cancel-blue" id="testDriveLinkBtn" title="Test link in a new tab">
                                         <i class="fa-solid fa-arrow-up-right-from-square me-1" aria-hidden="true"></i>Test link
                                     </button>
                                 </div>
-                                <small class="text-muted">Paste an https:// Google Drive or Docs URL (drive.google.com / docs.google.com).</small>
+                                <small style="color: #000000;">Paste an https:// Google Drive or Docs URL (drive.google.com / docs.google.com).</small>
                             </div>
                         </div>
 
@@ -512,7 +512,7 @@ $isFiltered = ($search !== '' || $filterCategory !== '' || $filterInstitute !== 
                         </div>
                     </div>
                     <div class="modal-footer">
-                        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button>
+                        <button type="button" class="btn btn-cancel-blue" data-bs-dismiss="modal">Close</button>
                         <button type="submit" class="btn btn-pages-primary" id="modalSubmitBtn" data-loading-text="Saving...">Save Event</button>
                     </div>
                 </form>

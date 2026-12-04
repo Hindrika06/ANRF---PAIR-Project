@@ -545,8 +545,8 @@ include 'loader.php';
                                             <?php endif; ?>
                                             <div>
                                                 <strong class="text-dark d-block"><?= htmlspecialchars($row['title']) ?></strong>
-                                                <small class="text-muted">
-                                                    <span class="badge bg-light text-dark border me-1"><?= htmlspecialchars($uni_label) ?></span>
+                                                <small style="color: #000000;">
+                                                    <span class="badge me-1" style="background-color: #024283; color: #ffffff;"><?= htmlspecialchars($uni_label) ?></span>
                                                     <?= !empty($row['event_type']) ? htmlspecialchars($row['event_type']) : '' ?>
                                                 </small>
                                             </div>
@@ -554,7 +554,7 @@ include 'loader.php';
                                     </td>
                                     <td data-label="Date & Time">
                                         <div class="fw-semibold text-dark"><?= $date_label ?></div>
-                                        <small class="text-muted"><?= $time_str ?></small>
+                                        <small style="color: #000000;"><?= $time_str ?></small>
                                     </td>
                                     <td data-label="Venue"><?= htmlspecialchars($row['venue']) ?></td>
                                     <td data-label="Status">
@@ -637,7 +637,7 @@ include 'loader.php';
                     <input type="hidden" name="edit_id" id="modal_edit_id" value="<?= htmlspecialchars($formValues['edit_id'] ?? '') ?>">
 
                     <!-- 3-Step Navigation Tabs -->
-                    <ul class="nav nav-pills nav-fill bg-light p-1 rounded mb-3" id="eventStepTabs" role="tablist">
+                    <ul class="nav nav-pills nav-fill bg-white border p-1 rounded mb-3" style="border-color: #024283 !important;" id="eventStepTabs" role="tablist">
                         <li class="nav-item" role="presentation">
                             <button class="nav-link active fw-semibold small" id="evStep1Tab" data-bs-toggle="pill" data-bs-target="#evStep1Pane" type="button" role="tab">
                                 1. Basics
@@ -698,7 +698,7 @@ include 'loader.php';
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <span id="modal_status_lbl" class="form-label text-dark fw-semibold d-block">Status</span>
-                                    <div class="form-control bg-light text-muted" id="modal_status_readonly" role="status" aria-labelledby="modal_status_lbl">
+                                    <div class="form-control bg-white" style="color: #024283; border: 1px dashed #024283;" id="modal_status_readonly" role="status" aria-labelledby="modal_status_lbl">
                                         Auto: Upcoming / Ongoing / Completed
                                     </div>
                                 </div>
@@ -726,7 +726,7 @@ include 'loader.php';
                                 </div>
                             </div>
 
-                            <details class="border rounded p-3 bg-light">
+                            <details class="border rounded p-3 bg-white" style="border-color: #024283 !important;">
                                 <summary class="fw-semibold text-dark" style="cursor: pointer;">Optional details (Patrons, Convener &amp; Committee)</summary>
                                 <div class="row mt-3">
                                     <div class="col-md-6 mb-3">
@@ -754,7 +754,7 @@ include 'loader.php';
                             <div class="row">
                                 <div class="col-md-6 mb-3">
                                     <label for="modal_image" class="form-label text-dark fw-semibold">Banner / Image File</label>
-                                    <div id="existingBannerPreview" class="d-none mb-2 p-2 border rounded bg-light">
+                                    <div id="existingBannerPreview" class="d-none mb-2 p-2 border rounded bg-white">
                                         <img id="existingBannerImg" src="" alt="Current banner" style="max-height: 90px; max-width: 100%; border-radius: 6px; display: block;">
                                         <div class="form-check mt-2">
                                             <input class="form-check-input" type="checkbox" name="remove_image" value="1" id="remove_image_cb">
@@ -766,7 +766,7 @@ include 'loader.php';
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label for="modal_qr_code_image" class="form-label text-dark fw-semibold">Registration QR Code Image</label>
-                                    <div id="existingQrPreview" class="d-none mb-2 p-2 border rounded bg-light">
+                                    <div id="existingQrPreview" class="d-none mb-2 p-2 border rounded bg-white">
                                         <img id="existingQrImg" src="" alt="Current QR code" style="max-height: 90px; max-width: 100%; border-radius: 6px; display: block;">
                                         <div class="form-check mt-2">
                                             <input class="form-check-input" type="checkbox" name="remove_qr_code" value="1" id="remove_qr_cb">
@@ -809,10 +809,10 @@ include 'loader.php';
                 </div>
                 <div class="modal-footer d-flex justify-content-between">
                     <div>
-                        <button type="button" class="btn btn-outline-secondary btn-sm d-none" id="evPrevStepBtn" onclick="goEventStep(-1)">&larr; Back</button>
+                        <button type="button" class="btn btn-cancel-blue btn-sm d-none" id="evPrevStepBtn" onclick="goEventStep(-1)">&larr; Back</button>
                     </div>
                     <div class="d-flex gap-2">
-                        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button>
+                        <button type="button" class="btn btn-cancel-blue" data-bs-dismiss="modal">Close</button>
                         <button type="button" class="btn btn-outline-primary" id="evNextStepBtn" onclick="goEventStep(1)">Next &rarr;</button>
                         <button type="submit" class="btn btn-pages-primary" id="modalSubmitBtn" data-loading-text="Saving...">Save Event</button>
                     </div>

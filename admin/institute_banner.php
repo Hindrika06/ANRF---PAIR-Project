@@ -76,7 +76,7 @@ $__ownPrefix    = $_SESSION['institute_prefix'] ?? '';
     align-items: center;
     gap: 16px;
     background: #fff;
-    border: 1.5px solid #e2e8f0;
+    border: 1.5px solid #024283;
     border-radius: 14px;
     padding: 12px 20px;
     margin-bottom: 6px;
@@ -102,7 +102,7 @@ $__ownPrefix    = $_SESSION['institute_prefix'] ?? '';
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: .05em;
-    color: #64748b;
+    color: #000000;
     margin-bottom: 3px;
 }
 .institute-banner-name {

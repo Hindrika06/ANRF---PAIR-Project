@@ -380,7 +380,7 @@ try {
                                         </td>
                                         <td data-label="KPI Permissions">
                                             <?php if ($isProtectedHub): ?>
-                                                <span class="text-muted small">Full Hub Access</span>
+                                                <span class="small" style="color: #000000;">Full Hub Access</span>
                                             <?php else: ?>
                                                 <form method="post" action="<?= htmlspecialchars(buildNavUrl('manage_admins.php')) ?>" class="d-flex flex-wrap align-items-center gap-2 m-0">
                                                     <?= getCsrfInputField() ?>
@@ -396,15 +396,15 @@ try {
                                                 </form>
                                             <?php endif; ?>
                                         </td>
-                                        <td data-label="Last Login"><small class="text-muted"><?= !empty($admin['last_login']) ? htmlspecialchars(date('d M Y, h:i A', strtotime($admin['last_login']))) : 'Never' ?></small></td>
-                                        <td data-label="Created"><small class="text-muted"><?= htmlspecialchars($admin['created_at']) ?></small></td>
+                                        <td data-label="Last Login"><small style="color: #000000;"><?= !empty($admin['last_login']) ? htmlspecialchars(date('d M Y, h:i A', strtotime($admin['last_login']))) : 'Never' ?></small></td>
+                                        <td data-label="Created"><small style="color: #000000;"><?= htmlspecialchars($admin['created_at']) ?></small></td>
                                         <td data-label="Actions" class="text-end">
                                             <div class="pages-row-actions">
                                                 <button type="button" class="btn btn-action-icon btn-action-view" onclick='viewAdmin(<?= $adminJson ?>)' data-bs-toggle="tooltip" title="View account" aria-label="View <?= htmlspecialchars($admin['username']) ?>">
                                                     <i class="fa-solid fa-eye" aria-hidden="true"></i>
                                                 </button>
                                                 <?php if ($isProtectedHub || $isSelf): ?>
-                                                    <span class="badge bg-light text-dark border px-2 py-1" title="Hub Admin accounts are protected">
+                                                    <span class="badge bg-white px-2 py-1" style="color: #024283; border: 1px solid #024283;" title="Hub Admin accounts are protected">
                                                         <i class="fa-solid fa-lock me-1" aria-hidden="true"></i> Hub Admin - protected
                                                     </span>
                                                 <?php else: ?>
@@ -478,17 +478,17 @@ try {
                         <div class="d-flex justify-content-between align-items-center mb-1">
                             <label for="admin_password" class="form-label fw-semibold mb-0" id="passwordLabel">Password <span class="text-danger">*</span></label>
                             <div class="btn-group btn-group-sm" role="group" aria-label="Password generator tools">
-                                <button type="button" class="btn btn-outline-secondary" onclick="generateStrongPassword()" title="Generate a strong random password">
+                                <button type="button" class="btn btn-cancel-blue" onclick="generateStrongPassword()" title="Generate a strong random password">
                                     <i class="fa-solid fa-wand-magic-sparkles me-1" aria-hidden="true"></i>Generate
                                 </button>
-                                <button type="button" class="btn btn-outline-secondary" id="copyPasswordBtn" onclick="copyGeneratedPassword()" title="Copy password to clipboard" disabled>
+                                <button type="button" class="btn btn-cancel-blue" id="copyPasswordBtn" onclick="copyGeneratedPassword()" title="Copy password to clipboard" disabled>
                                     <i class="fa-solid fa-copy" aria-hidden="true"></i> Copy
                                 </button>
                             </div>
                         </div>
                         <div class="input-group">
                             <input type="password" name="password" id="admin_password" class="form-control" placeholder="Enter password..." oninput="evaluatePasswordStrength()">
-                            <button type="button" class="btn btn-outline-secondary" id="togglePwVisibilityBtn" onclick="togglePasswordVisibility()" aria-label="Show or hide password">
+                            <button type="button" class="btn btn-cancel-blue" id="togglePwVisibilityBtn" onclick="togglePasswordVisibility()" aria-label="Show or hide password">
                                 <i class="fa-solid fa-eye" id="togglePwIcon" aria-hidden="true"></i>
                             </button>
                         </div>
@@ -496,7 +496,7 @@ try {
                             <div class="progress-bar" id="passwordStrengthBar" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
                         </div>
                         <div class="d-flex justify-content-between align-items-center mt-1">
-                            <small class="text-muted" id="passwordHelp">For new accounts, password is required (8+ chars, mixed case, number &amp; symbol recommended).</small>
+                            <small style="color: #000000;" id="passwordHelp">For new accounts, password is required (8+ chars, mixed case, number &amp; symbol recommended).</small>
                             <small class="fw-semibold" id="passwordStrengthLabel"></small>
                         </div>
                     </div>
@@ -517,7 +517,7 @@ try {
                 </div>
 
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-cancel-blue" data-bs-dismiss="modal">Cancel</button>
                     <button type="submit" class="btn btn-pages-primary" id="adminSubmitBtn" data-loading-text="Saving..."><i class="fa-solid fa-plus-circle me-1"></i> Create Account</button>
                 </div>
             </form>

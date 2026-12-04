@@ -31,7 +31,7 @@ ensureCsrfToken();
                     </div>
                 </div>
                 <div class="modal-footer border-0 pt-2">
-                    <button type="button" class="btn btn-sm btn-light border" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-sm btn-cancel-blue" data-bs-dismiss="modal">Cancel</button>
                     <button type="submit" class="btn btn-sm btn-danger text-white fw-semibold" id="sharedDeleteConfirmBtn">Delete</button>
                 </div>
             </form>

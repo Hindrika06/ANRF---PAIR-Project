@@ -37,10 +37,10 @@ if ($__isPagesModule && file_exists(__DIR__ . '/includes/delete_modal.php')) {
 
 <style>
 body .kpi-permission-disabled,body .kpi-permission-disabled:hover,body .kpi-permission-disabled:focus {
- background:#e2e8f0!important;background-image:none!important;color:#64748b!important;border-color:#cbd5e1!important;
+ background:#ffffff!important;background-image:none!important;color:#024283!important;border:1px dashed #024283!important;
  opacity:1!important;cursor:not-allowed!important;box-shadow:none!important;transform:none!important;
 }
-body .kpi-permission-disabled i{color:#64748b!important}
+body .kpi-permission-disabled i{color:#024283!important}
 </style>
 <?php if (function_exists('isSuperAdmin') && !isSuperAdmin() && function_exists('spokeKpiPermissions') && in_array(basename($_SERVER['SCRIPT_NAME'] ?? ''), ['publications.php','patents.php','conferences.php','webinars.php','internships.php','progress_reports.php'], true)): ?>
 <script>

@@ -584,9 +584,9 @@ try {
     border: 1px solid #fef08a;
 }
 .expired-badge {
-    background: #f1f5f9;
-    color: #475569;
-    border: 1px solid #e2e8f0;
+    background: #ffffff;
+    color: #024283;
+    border: 1px solid #024283;
 }
 .inactive-badge {
     background: #fee2e2;
@@ -599,7 +599,7 @@ try {
     height: 220px;
     border-radius: 10px;
     overflow: hidden;
-    background: #0f172a;
+    background: #011c38;
     box-shadow: inset 0 0 20px rgba(0,0,0,0.6);
 }
 .poster-preview-bg {
@@ -627,7 +627,7 @@ try {
     left: 0;
     right: 0;
     z-index: 3;
-    background: linear-gradient(rgba(255, 255, 255, 0), rgba(15, 23, 42, 0.85));
+    background: linear-gradient(rgba(255, 255, 255, 0), rgba(2, 66, 131, 0.6));
     padding: 12px;
     color: #ffffff;
 }
@@ -639,11 +639,11 @@ body,
 .container-fluid,
 .footer {
     background-color: #ffffff !important;
-    color: #0f172a;
+    color: #000000;
 }
 .footer .copyright,
 .footer .copyright p {
-    color: #0f172a !important;
+    color: #000000 !important;
 }
 .page-titles,
 .page-titles .breadcrumb {
@@ -652,7 +652,7 @@ body,
 .page-titles .breadcrumb .breadcrumb-item,
 .page-titles .breadcrumb .breadcrumb-item.active,
 .page-titles .breadcrumb .breadcrumb-item + .breadcrumb-item::before {
-    color: #0f172a !important;
+    color: #000000 !important;
 }
 .page-titles .breadcrumb .breadcrumb-item a {
     color: #024283 !important;
@@ -660,13 +660,10 @@ body,
 .pages-page-title,
 .pages-page-help,
 .pages-pagination-bar,
-.pages-pagination-bar .text-muted,
 .pages-table tbody td,
-.pages-table .text-muted,
-.pages-table .text-secondary,
 .pages-empty-state h5,
 .pages-empty-state p {
-    color: #0f172a !important;
+    color: #000000 !important;
 }
 .pages-card,
 .pages-toolbar,
@@ -688,22 +685,22 @@ body,
 .pages-toolbar .form-select,
 .pages-pagination-bar .pagination .page-link {
     background-color: #ffffff !important;
-    color: #0f172a !important;
+    color: #000000 !important;
     border-color: #024283 !important;
 }
 .pages-pagination-bar .pagination .page-item.disabled .page-link {
     background-color: #ffffff !important;
-    color: #0f172a !important;
-    border-color: #024283 !important;
+    color: #024283 !important;
+    border: 1px dashed #024283 !important;
     opacity: 1 !important;
 }
-.pages-toolbar .btn-outline-secondary {
+.pages-toolbar .btn-cancel-blue {
     background-color: #ffffff !important;
     color: #024283 !important;
     border-color: #024283 !important;
 }
-.pages-toolbar .btn-outline-secondary:hover,
-.pages-toolbar .btn-outline-secondary:focus {
+.pages-toolbar .btn-cancel-blue:hover,
+.pages-toolbar .btn-cancel-blue:focus {
     background-color: #024283 !important;
     color: #ffffff !important;
     border-color: #024283 !important;
@@ -717,7 +714,7 @@ body,
     background-color: #ffffff !important;
 }
 .drag-handle {
-    color: #0f172a !important;
+    color: #000000 !important;
 }
 .banner-order-badge,
 .js-move-banner {
@@ -726,7 +723,7 @@ body,
     border: 1px solid #024283 !important;
 }
 .banner-order-badge {
-    color: #0f172a !important;
+    color: #000000 !important;
 }
 .js-move-banner:hover,
 .js-move-banner:focus {
@@ -744,11 +741,11 @@ body,
     color: #ffffff !important;
 }
 [aria-label="Banner state counts"] a.badge {
-    color: #0f172a !important;
+    color: #000000 !important;
 }
 [aria-label="Banner state counts"] a.badge.badge-pastel-slate {
     background-color: #ffffff !important;
-    color: #0f172a !important;
+    color: #024283 !important;
     border: 1px solid #024283 !important;
 }
 
@@ -765,7 +762,7 @@ body,
 #sharedDeleteModal .modal-body,
 #sharedDeleteModal .modal-footer {
     background-color: #ffffff !important;
-    color: #0f172a !important;
+    color: #000000 !important;
 }
 #slideModal .modal-footer,
 #kpiViewModal .modal-header,
@@ -779,14 +776,13 @@ body,
 #slideModal #bannerAdvancedSection {
     background-color: #ffffff !important;
     border: 1px solid #024283 !important;
-    color: #0f172a !important;
+    color: #000000 !important;
 }
 #slideModal #bannerAdvancedSection summary,
 #slideModal #bannerAdvancedSection summary i {
     color: #024283 !important;
 }
 #slideModal .form-label,
-#slideModal .text-muted,
 #slideModal small,
 #slideModal #previewDimensionsBadge,
 #kpiViewModal .kpi-view-header-title,
@@ -794,11 +790,10 @@ body,
 #kpiViewModal .kpi-view-label,
 #kpiViewModal .kpi-view-value,
 #kpiViewModal .kpi-view-value-longtext,
-#kpiViewModal .text-muted,
 #sharedDeleteModal .modal-title,
 #sharedDeleteModal .modal-body,
 #sharedDeleteModal .text-dark {
-    color: #0f172a !important;
+    color: #000000 !important;
 }
 #slideModal #previewDesc {
     color: #ffffff !important;
@@ -815,25 +810,25 @@ body,
 .pages-toolbar .form-control,
 .pages-toolbar .form-select {
     background-color: #ffffff !important;
-    color: #0f172a !important;
+    color: #000000 !important;
     border: 1px solid #024283 !important;
 }
 #slideModal .form-control:disabled,
 #slideModal .form-control[readonly],
 #slideModal .form-select:disabled {
     background-color: #ffffff !important;
-    color: #0f172a !important;
-    border-color: #024283 !important;
+    color: #024283 !important;
+    border: 1px dashed #024283 !important;
     opacity: 1 !important;
 }
 #slideModal .form-control::placeholder,
 .pages-toolbar .form-control::placeholder {
-    color: #0f172a !important;
+    color: #000000 !important;
     opacity: 1 !important;
 }
 #slideModal input[type="file"] {
     background-color: #ffffff !important;
-    color: #0f172a !important;
+    color: #000000 !important;
     border: 1px solid #024283 !important;
 }
 #slideModal input[type="file"]::file-selector-button,
@@ -1015,7 +1010,7 @@ body,
                                             <?php endif; ?>
                                         </div>
                                         <?php if (!empty($b['short_description'])): ?>
-                                            <small class="text-muted d-block text-truncate" style="max-width: 280px;"><?= htmlspecialchars($b['short_description']) ?></small>
+                                            <small class="d-block text-truncate" style="max-width: 280px; color: #000000;"><?= htmlspecialchars($b['short_description']) ?></small>
                                         <?php endif; ?>
                                         <?php if (!empty($b['target_url']) && isSafeTargetUrl($b['target_url'])):
                                             $safeBannerHref = preg_match('/^https?:\/\//i', $b['target_url']) ? $b['target_url'] : ('../' . ltrim($b['target_url'], '/'));
@@ -1033,11 +1028,11 @@ body,
                                     <td data-label="Schedule">
                                         <small class="d-block text-dark">
                                             <strong>Start:</strong>
-                                            <?= !empty($b['start_datetime']) ? date('d-M-Y h:i A', strtotime($b['start_datetime'])) : '<span class="text-muted">Immediate</span>' ?>
+                                            <?= !empty($b['start_datetime']) ? date('d-M-Y h:i A', strtotime($b['start_datetime'])) : '<span style="color: #000000;">Immediate</span>' ?>
                                         </small>
                                         <small class="d-block text-dark mt-1">
                                             <strong>End:</strong>
-                                            <?= !empty($b['end_datetime']) ? date('d-M-Y h:i A', strtotime($b['end_datetime'])) : '<span class="text-muted">No Expiration</span>' ?>
+                                            <?= !empty($b['end_datetime']) ? date('d-M-Y h:i A', strtotime($b['end_datetime'])) : '<span style="color: #000000;">No Expiration</span>' ?>
                                         </small>
                                     </td>
                                     <td data-label="State">
@@ -1050,10 +1045,10 @@ body,
                                             <?php if ($canModify): ?>
                                                 <span class="drag-handle px-1" title="Drag row to reorder" aria-label="Drag to reorder"><i class="fa-solid fa-grip-vertical" aria-hidden="true"></i></span>
                                             <?php endif; ?>
-                                            <span class="badge bg-light text-dark border banner-order-badge"><?= (int)$b['display_order'] ?></span>
+                                            <span class="badge bg-white text-dark border banner-order-badge"><?= (int)$b['display_order'] ?></span>
                                             <?php if ($canModify): ?>
-                                                <button type="button" class="btn btn-sm btn-light border px-1 py-0 js-move-banner" data-dir="up" title="Move up" aria-label="Move <?= htmlspecialchars($titleText) ?> up"><i class="fa-solid fa-arrow-up" style="font-size: 0.7rem;" aria-hidden="true"></i></button>
-                                                <button type="button" class="btn btn-sm btn-light border px-1 py-0 js-move-banner" data-dir="down" title="Move down" aria-label="Move <?= htmlspecialchars($titleText) ?> down"><i class="fa-solid fa-arrow-down" style="font-size: 0.7rem;" aria-hidden="true"></i></button>
+                                                <button type="button" class="btn btn-sm btn-cancel-blue px-1 py-0 js-move-banner" data-dir="up" title="Move up" aria-label="Move <?= htmlspecialchars($titleText) ?> up"><i class="fa-solid fa-arrow-up" style="font-size: 0.7rem;" aria-hidden="true"></i></button>
+                                                <button type="button" class="btn btn-sm btn-cancel-blue px-1 py-0 js-move-banner" data-dir="down" title="Move down" aria-label="Move <?= htmlspecialchars($titleText) ?> down"><i class="fa-solid fa-arrow-down" style="font-size: 0.7rem;" aria-hidden="true"></i></button>
                                             <?php endif; ?>
                                         </div>
                                     </td>
@@ -1082,7 +1077,7 @@ body,
                                                     <i class="fa-solid fa-trash" aria-hidden="true"></i>
                                                 </button>
                                             <?php else: ?>
-                                                <span class="text-muted small"><i class="fa-solid fa-lock me-1"></i> Read-Only</span>
+                                                <span class="small" style="color: #000000;"><i class="fa-solid fa-lock me-1"></i> Read-Only</span>
                                             <?php endif; ?>
                                         </div>
                                     </td>
@@ -1119,7 +1114,7 @@ body,
                 <div class="modal-body">
                     <div id="editModeHeader" class="alert alert-light border d-none align-items-center justify-content-between mb-3 py-2 px-3">
                         <div>
-                            <i class="fa fa-edit text-danger me-1"></i> <strong style="color: #1e293b;">EDIT MODE:</strong> Editing Banner Record #<span id="editModeIdDisplay"></span>
+                            <i class="fa fa-edit text-danger me-1"></i> <strong style="color: #000000;">EDIT MODE:</strong> Editing Banner Record #<span id="editModeIdDisplay"></span>
                         </div>
                         <span class="badge text-white" style="background-color: #024283;">Existing Image Preserved If No File Uploaded</span>
                     </div>
@@ -1137,13 +1132,13 @@ body,
                             <div class="mb-3">
                                 <label for="image" class="form-label fw-semibold" id="imageLabel">Upload Poster Image <span class="text-danger">*</span></label>
                                 <input type="file" name="image" id="image" class="form-control" accept="image/jpeg,image/png,image/webp" onchange="previewSelectedImage(this)">
-                                <small class="text-muted d-block mt-1">
+                                <small class="d-block mt-1" style="color: #000000;">
                                     Recommended: <strong>1600 x 600 px landscape</strong> (16:6 or 16:9). Portrait/A4 posters are also centered cleanly with a blur backdrop. JPG, PNG, WEBP up to 10 MB.
                                 </small>
                             </div>
 
                             <div class="mb-3">
-                                <label for="target_url" class="form-label fw-semibold">Target URL / Read More Link <small class="text-muted">(optional)</small></label>
+                                <label for="target_url" class="form-label fw-semibold">Target URL / Read More Link <small style="color: #000000;">(optional)</small></label>
                                 <input type="text" name="target_url" id="target_url" class="form-control" placeholder="https://example.com/register or event-detail.php" oninput="updateLivePreview()">
                             </div>
 
@@ -1159,13 +1154,13 @@ body,
                             </div>
                             <?php endif; ?>
 
-                            <details id="bannerAdvancedSection" class="border rounded p-3 bg-light mb-3">
+                            <details id="bannerAdvancedSection" class="border rounded p-3 bg-white mb-3">
                                 <summary class="fw-semibold text-dark" style="cursor: pointer;">
-                                    <i class="fa-solid fa-gear me-1 text-secondary"></i> Advanced Options <small class="text-muted fw-normal">(Schedule, Priority &amp; Description)</small>
+                                    <i class="fa-solid fa-gear me-1" style="color: #024283;"></i> Advanced Options <small class="fw-normal" style="color: #000000;">(Schedule, Priority &amp; Description)</small>
                                 </summary>
                                 <div class="mt-3">
                                     <div class="mb-3">
-                                        <label for="short_description" class="form-label fw-semibold">Short Description <small class="text-muted">(optional)</small></label>
+                                        <label for="short_description" class="form-label fw-semibold">Short Description <small style="color: #000000;">(optional)</small></label>
                                         <textarea name="short_description" id="short_description" class="form-control" rows="2" placeholder="Brief tagline or description overlay for the poster..." oninput="updateLivePreview()"></textarea>
                                     </div>
 
@@ -1173,12 +1168,12 @@ body,
                                         <div class="col-md-6 mb-3">
                                             <label for="start_datetime" class="form-label fw-semibold"><i class="fa-solid fa-calendar-day text-success me-1"></i> Start Date &amp; Time (IST)</label>
                                             <input type="datetime-local" name="start_datetime" id="start_datetime" class="form-control" onchange="updateLivePreview()">
-                                            <small class="text-muted">Leave blank to show immediately.</small>
+                                            <small style="color: #000000;">Leave blank to show immediately.</small>
                                         </div>
                                         <div class="col-md-6 mb-3">
                                             <label for="end_datetime" class="form-label fw-semibold"><i class="fa-solid fa-calendar-xmark text-danger me-1"></i> End Date &amp; Time (IST)</label>
                                             <input type="datetime-local" name="end_datetime" id="end_datetime" class="form-control" onchange="updateLivePreview()">
-                                            <small class="text-muted">Leave blank for no expiration.</small>
+                                            <small style="color: #000000;">Leave blank for no expiration.</small>
                                         </div>
                                     </div>
 
@@ -1186,7 +1181,7 @@ body,
                                         <div class="col-md-6 mb-2">
                                             <label for="display_order" class="form-label fw-semibold">Display Priority / Order</label>
                                             <input type="number" name="display_order" id="display_order" class="form-control" value="10" required>
-                                            <small class="text-muted">Lower numbers appear first (or drag rows in the table).</small>
+                                            <small style="color: #000000;">Lower numbers appear first (or drag rows in the table).</small>
                                         </div>
                                         <div class="col-md-6 mb-2">
                                             <label for="status" class="form-label fw-semibold">Status</label>
@@ -1205,7 +1200,7 @@ body,
                             <h6 class="fw-bold mb-2 text-primary"><i class="fa-solid fa-eye me-1"></i> Preview on Homepage</h6>
 
                             <div class="mb-2 d-flex justify-content-between align-items-center flex-wrap gap-1">
-                                <small class="text-muted" id="previewDimensionsBadge">Dimensions: 1600x600px landscape recommended</small>
+                                <small style="color: #000000;" id="previewDimensionsBadge">Dimensions: 1600x600px landscape recommended</small>
                                 <div id="previewStateBadge" class="status-badge-container live-badge">Active</div>
                             </div>
 
@@ -1228,7 +1223,7 @@ body,
                 </div>
 
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-cancel-blue" data-bs-dismiss="modal">Cancel</button>
                     <button type="submit" class="btn btn-pages-primary" id="submitBtn" data-loading-text="Saving..."><i class="fa-solid fa-floppy-disk me-1"></i> Save Banner</button>
                 </div>
             </form>

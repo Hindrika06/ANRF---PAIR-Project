@@ -603,14 +603,14 @@ function buildSafePhotoSrc(?string $rawPath): array {
                 <div class="card pages-card mb-4">
                     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                         <div>
-                            <a href="<?= htmlspecialchars(buildNavUrl('gallery_albums_management.php'), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-sm btn-outline-secondary mb-2">
+                            <a href="<?= htmlspecialchars(buildNavUrl('gallery_albums_management.php'), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-sm btn-cancel-blue mb-2">
                                 <i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i> Back to All Albums
                             </a>
                             <h2 class="h5 fw-bold mb-1" style="color: #024283;">
                                 <?= htmlspecialchars($activeAlbum['album_name']) ?>
-                                <span class="badge bg-primary ms-2"><?= htmlspecialchars(getInstituteLabel($activeAlbum['institute_prefix'] ?? 'uoh')) ?></span>
+                                <span class="badge ms-2" style="background-color: #024283; color: #ffffff;"><?= htmlspecialchars(getInstituteLabel($activeAlbum['institute_prefix'] ?? 'uoh')) ?></span>
                             </h2>
-                            <p class="text-muted small mb-0">
+                            <p class="small mb-0" style="color: #000000;">
                                 <?= !empty($activeAlbum['album_date']) ? date('M d, Y', strtotime($activeAlbum['album_date'])) . ' &middot; ' : '' ?>
                                 <?= htmlspecialchars($activeAlbum['description'] ?: 'No description provided.') ?>
                             </p>
@@ -645,13 +645,13 @@ function buildSafePhotoSrc(?string $rawPath): array {
 
                     <div class="card-body">
                         <!-- Drag & Drop Multi-file Photo Uploader -->
-                        <form method="POST" id="albumPhotoUploadForm" action="<?= htmlspecialchars(buildNavUrl('gallery_albums_management.php?album_id=' . $album_id), ENT_QUOTES, 'UTF-8') ?>" enctype="multipart/form-data" class="mb-4 bg-light p-3 rounded border" data-pages-validate="true" novalidate>
+                        <form method="POST" id="albumPhotoUploadForm" action="<?= htmlspecialchars(buildNavUrl('gallery_albums_management.php?album_id=' . $album_id), ENT_QUOTES, 'UTF-8') ?>" enctype="multipart/form-data" class="mb-4 bg-white p-3 rounded border" style="border-color: #024283 !important;" data-pages-validate="true" novalidate>
                             <?= csrfHiddenInput() ?>
                             <input type="hidden" name="form_type" value="photos">
                             <div class="pages-dropzone mb-3" id="albumDetailDropzone" tabindex="0" role="button" aria-label="Drop photos here or click to browse">
                                 <i class="fa-solid fa-cloud-arrow-up fs-2 text-primary mb-2" aria-hidden="true"></i>
-                                <div class="fw-semibold text-dark">Drag &amp; drop photos here, or click to browse</div>
-                                <small class="text-muted">Supports JPG, PNG, WEBP, GIF &middot; Max 5 MB per photo</small>
+                                <div class="fw-semibold" style="color: #000000;">Drag &amp; drop photos here, or click to browse</div>
+                                <small style="color: #000000;">Supports JPG, PNG, WEBP, GIF &middot; Max 5 MB per photo</small>
                                 <input type="file" id="albumDetailPhotosInput" name="photos[]" class="d-none" multiple accept="image/*" required>
                             </div>
                             <div id="albumDetailPreviewGrid" class="pages-upload-preview-grid mb-3 d-none"></div>
@@ -702,7 +702,7 @@ function buildSafePhotoSrc(?string $rawPath): array {
                                             <div class="d-flex justify-content-between align-items-center mb-2">
                                                 <div class="form-check mb-0">
                                                     <input class="form-check-input photo-select-cb" type="checkbox" value="<?= $pId ?>" id="photoCb_<?= $pId ?>" aria-label="Select photo">
-                                                    <label class="form-check-label small text-muted" for="photoCb_<?= $pId ?>">Select</label>
+                                                    <label class="form-check-label small" style="color: #000000;" for="photoCb_<?= $pId ?>">Select</label>
                                                 </div>
                                                 <?php if ($isCover): ?>
                                                     <span class="badge bg-primary"><i class="fa-solid fa-star me-1" aria-hidden="true"></i>Cover</span>
@@ -713,9 +713,9 @@ function buildSafePhotoSrc(?string $rawPath): array {
                                                     <img src="<?= htmlspecialchars($photoSrc, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($p['caption'] ?: 'Album photo') ?>" style="width: 100%; height: 150px; object-fit: cover; border-radius: 6px;">
                                                 </a>
                                             <?php else: ?>
-                                                <div class="d-flex flex-column align-items-center justify-content-center text-muted bg-light rounded" style="height: 150px;">
-                                                    <i class="fa-regular fa-image fs-3 mb-1 opacity-50" aria-hidden="true"></i>
-                                                    <small>Image unavailable</small>
+                                                <div class="d-flex flex-column align-items-center justify-content-center bg-white rounded border" style="height: 150px; color: #000000; border-color: #024283 !important;">
+                                                    <i class="fa-regular fa-image fs-3 mb-1" style="color: #024283;" aria-hidden="true"></i>
+                                                    <small style="color: #000000;">Image unavailable</small>
                                                 </div>
                                             <?php endif; ?>
 
@@ -737,7 +737,7 @@ function buildSafePhotoSrc(?string $rawPath): array {
                                                     <?= csrfHiddenInput() ?>
                                                     <input type="hidden" name="action" value="set_cover">
                                                     <input type="hidden" name="photo_id" value="<?= $pId ?>">
-                                                    <button type="submit" class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size: 11px;">
+                                                    <button type="submit" class="btn btn-sm btn-cancel-blue py-0 px-2" style="font-size: 11px;">
                                                         <i class="fa-regular fa-star me-1" aria-hidden="true"></i>Set as cover
                                                     </button>
                                                 </form>
@@ -843,9 +843,9 @@ function buildSafePhotoSrc(?string $rawPath): array {
                                         <?php if ($coverExists): ?>
                                             <img src="<?= htmlspecialchars($coverSrc, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($al['album_name']) ?>">
                                         <?php else: ?>
-                                            <div class="text-center text-muted">
-                                                <i class="fa-regular fa-images fs-1 opacity-50" aria-hidden="true"></i>
-                                                <div class="small mt-1">No photos yet</div>
+                                            <div class="text-center" style="color: #000000;">
+                                                <i class="fa-regular fa-images fs-1" style="color: #024283;" aria-hidden="true"></i>
+                                                <div class="small mt-1" style="color: #000000;">No photos yet</div>
                                             </div>
                                         <?php endif; ?>
                                         <span class="album-card-count-badge">
@@ -856,14 +856,14 @@ function buildSafePhotoSrc(?string $rawPath): array {
                                         <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
                                             <h3 class="h6 fw-bold mb-0" style="color: #024283;"><?= htmlspecialchars($al['album_name']) ?></h3>
                                             <div class="d-flex flex-column align-items-end gap-1 flex-shrink-0">
-                                                <span class="badge bg-light text-dark border"><?= htmlspecialchars(getInstituteLabel($al['institute_prefix'] ?? 'uoh')) ?></span>
+                                                <span class="badge" style="background-color: #024283; color: #ffffff;"><?= htmlspecialchars(getInstituteLabel($al['institute_prefix'] ?? 'uoh')) ?></span>
                                                 <?php if ($isLegacyAlbum): ?>
                                                     <span class="badge badge-pastel-slate">Legacy</span>
                                                 <?php endif; ?>
                                             </div>
                                         </div>
-                                        <small class="text-muted d-block">
-                                            <i class="fa-regular fa-calendar me-1" aria-hidden="true"></i>
+                                        <small class="d-block" style="color: #000000;">
+                                            <i class="fa-regular fa-calendar me-1" style="color: #000000;" aria-hidden="true"></i>
                                             <?= $hasDate ? date('M d, Y', strtotime($al['album_date'])) : 'No Date' ?>
                                         </small>
                                     </div>
@@ -947,15 +947,15 @@ function buildSafePhotoSrc(?string $rawPath): array {
                         <label for="albumCreatePhotosInput" class="form-label fw-semibold">Add Photos Now (Optional)</label>
                         <div class="pages-dropzone" id="albumCreateDropzone" tabindex="0" role="button" aria-label="Drop album photos here or click to browse">
                             <i class="fa-solid fa-cloud-arrow-up fs-3 text-primary mb-1" aria-hidden="true"></i>
-                            <div class="fw-semibold text-dark small">Drag &amp; drop multiple photos here, or click to select</div>
-                            <small class="text-muted">JPG, PNG, WEBP, GIF &middot; Max 5 MB each</small>
+                            <div class="fw-semibold small" style="color: #000000;">Drag &amp; drop multiple photos here, or click to select</div>
+                            <small style="color: #000000;">JPG, PNG, WEBP, GIF &middot; Max 5 MB each</small>
                             <input type="file" name="photos[]" id="albumCreatePhotosInput" class="d-none" multiple accept="image/*">
                         </div>
                         <div id="albumCreatePreviewGrid" class="pages-upload-preview-grid d-none"></div>
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-cancel-blue" data-bs-dismiss="modal">Cancel</button>
                     <button type="submit" class="btn btn-pages-primary" id="albumSubmitBtn" data-loading-text="Saving & Uploading...">Save Album</button>
                 </div>
             </form>

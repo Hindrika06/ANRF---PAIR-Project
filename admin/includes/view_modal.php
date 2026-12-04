@@ -9,9 +9,9 @@
 
     #kpiViewModal .modal-header {
         background: #ffffff;
-        color: #1e293b;
+        color: #000000;
         padding: 16px 24px;
-        border-bottom: 1px solid #e2e8f0;
+        border-bottom: 1px solid #024283;
     }
 
     #kpiViewModal .modal-header .btn-close {
@@ -25,7 +25,7 @@
         display: flex;
         align-items: center;
         gap: 8px;
-        color: #1e293b;
+        color: #000000;
     }
 
     .kpi-view-header-title i {
@@ -34,7 +34,7 @@
 
     .kpi-view-header-sub {
         font-size: 12px;
-        color: #64748b;
+        color: #000000;
         margin-top: 2px;
         font-weight: 400;
     }
@@ -66,7 +66,7 @@
 
     .kpi-view-body {
         padding: 20px 24px;
-        background-color: #f8fafc;
+        background-color: #ffffff;
         max-height: 75vh;
         overflow-y: auto;
     }
@@ -85,7 +85,7 @@
 
     .kpi-view-field-item {
         background: #ffffff;
-        border: 1px solid #e2e8f0;
+        border: 1px solid #024283;
         border-radius: 8px;
         padding: 12px 14px;
     }
@@ -99,7 +99,7 @@
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: 0.6px;
-        color: #64748b;
+        color: #000000;
         margin-bottom: 4px;
         display: flex;
         align-items: center;
@@ -109,7 +109,7 @@
     .kpi-view-value {
         font-size: 13px;
         font-weight: 600;
-        color: #1e293b;
+        color: #000000;
         line-height: 1.5;
         word-break: break-word;
     }
@@ -117,12 +117,13 @@
     .kpi-view-value-longtext {
         font-size: 13px;
         font-weight: 400;
-        color: #334155;
+        color: #000000;
         line-height: 1.6;
         white-space: pre-wrap;
-        background: #f1f5f9;
+        background: #ffffff;
         padding: 10px 12px;
         border-radius: 6px;
+        border: 1px solid #024283;
         border-left: 3px solid #bc2121;
         margin-top: 4px;
     }
@@ -135,8 +136,8 @@
         border-radius: 6px;
         font-size: 12px;
         font-weight: 600;
-        background-color: #eff6ff;
-        color: #2563eb;
+        background-color: #e3f2fd;
+        color: #024283;
         border: 1px solid #bfdbfe;
         text-decoration: none;
         transition: all 0.15s ease;
@@ -144,7 +145,7 @@
 
     .kpi-view-link-btn:hover {
         background-color: #dbeafe;
-        color: #1d4ed8;
+        color: #024283;
         text-decoration: none;
     }
 
@@ -152,7 +153,7 @@
         max-width: 100%;
         max-height: 220px;
         border-radius: 8px;
-        border: 1px solid #cbd5e1;
+        border: 1px solid #024283;
         object-fit: contain;
         margin-top: 6px;
         background: #ffffff;
@@ -170,8 +171,8 @@
     .kpi-view-close-btn:hover,
     .kpi-view-close-btn:focus,
     .kpi-view-close-btn:active {
-        background-color: #a31c1c !important;
-        border-color: #a31c1c !important;
+        background-color: #9e1b1b !important;
+        border-color: #9e1b1b !important;
         color: #ffffff !important;
     }
 </style>
@@ -236,7 +237,7 @@ function openKpiRecordViewModal(options) {
 
     if (options.approvalStatus) {
         const status = options.approvalStatus;
-        let badgeClass = 'bg-secondary text-white';
+        let badgeClass = 'badge-pastel-slate';
         if (status === 'Approved') badgeClass = 'bg-success text-white';
         else if (status === 'Pending') badgeClass = 'bg-warning text-dark';
         else if (status === 'Rejected') badgeClass = 'bg-danger text-white';
@@ -247,7 +248,7 @@ function openKpiRecordViewModal(options) {
     if (typeof options.publishStatus !== 'undefined' && options.publishStatus !== null) {
         const isPub = options.publishStatus == 1 || options.publishStatus === '1' || options.publishStatus === 'Published';
         const pubLabel = isPub ? 'Published' : 'Draft';
-        const pubClass = isPub ? 'bg-info text-dark' : 'bg-secondary text-white';
+        const pubClass = isPub ? 'bg-info text-dark' : 'badge-pastel-slate';
         badgesHtml += `<span class="badge ${pubClass} kpi-view-badge-status">${pubLabel}</span>`;
     }
 
@@ -263,8 +264,8 @@ function openKpiRecordViewModal(options) {
             extraClass = 'bg-warning text-dark';
             extraStyle = '';
         } else if (extraLower === 'expired') {
-            extraClass = 'text-white';
-            extraStyle = 'background-color: #64748b;';
+            extraClass = '';
+            extraStyle = 'background-color: #ffffff; color: #024283; border: 1px solid #024283;';
         } else if (extraLower === 'inactive' || extraLower === 'rejected') {
             extraClass = 'bg-danger text-white';
             extraStyle = '';
@@ -344,7 +345,7 @@ function openKpiRecordViewModal(options) {
     });
 
     if (count === 0) {
-        bodyElem.innerHTML = `<div class="kpi-view-field-item full-width text-center text-muted py-4">No additional details recorded for this entry.</div>`;
+        bodyElem.innerHTML = `<div class="kpi-view-field-item full-width text-center py-4" style="color: #000000;">No additional details recorded for this entry.</div>`;
     }
 
     const viewModalEl = document.getElementById('kpiViewModal');

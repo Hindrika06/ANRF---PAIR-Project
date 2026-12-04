@@ -293,7 +293,7 @@ $publicPageOptions = [
             ?>
 
             <style>
-                .ticker-preview-bar { background: #1e293b; color: #fff; border-radius: 10px; padding: 10px 16px; display: flex; align-items: center; gap: 14px; overflow: hidden; margin-bottom: 16px; }
+                .ticker-preview-bar { background: #011c38; color: #fff; border-radius: 10px; padding: 10px 16px; display: flex; align-items: center; gap: 14px; overflow: hidden; margin-bottom: 16px; }
                 .ticker-preview-label { background: #dc2626; color: #fff; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; padding: 4px 10px; border-radius: 6px; white-space: nowrap; }
                 .ticker-preview-viewport { flex: 1; overflow: hidden; white-space: nowrap; position: relative; }
                 .ticker-preview-track { display: inline-block; padding-left: 100%; animation: tickerScrollDemo 26s linear infinite; font-size: 0.88rem; }
@@ -314,7 +314,7 @@ $publicPageOptions = [
                                 </span>
                             <?php endforeach; ?>
                         <?php else: ?>
-                            <span class="text-white-50">No active headlines right now. Activate or add a headline below to preview it here.</span>
+                            <span class="text-white">No active headlines right now. Activate or add a headline below to preview it here.</span>
                         <?php endif; ?>
                     </div>
                 </div>
@@ -385,7 +385,7 @@ $publicPageOptions = [
                                         <?php elseif (!empty($a['link'])): ?>
                                             <span class="text-danger small"><i class="fa-solid fa-triangle-exclamation me-1"></i><?= htmlspecialchars($a['link']) ?> (Unsafe/Invalid)</span>
                                         <?php else: ?>
-                                            <span class="text-muted small">(No link)</span>
+                                            <span class="small" style="color: #000000;">(No link)</span>
                                         <?php endif; ?>
                                     </td>
                                     <td data-label="Status">
@@ -461,7 +461,7 @@ $publicPageOptions = [
                         </select>
 
                         <div id="linkEventWrap" class="d-none">
-                            <label for="link_event_id" class="form-label small text-muted mb-1">Choose Event</label>
+                            <label for="link_event_id" class="form-label small mb-1" style="color: #000000;">Choose Event</label>
                             <select id="link_event_id" class="form-select" onchange="syncLinkValue()">
                                 <option value="">-- Select an event --</option>
                                 <?php foreach ($eventLinkOptions as $evOpt): ?>
@@ -473,7 +473,7 @@ $publicPageOptions = [
                         </div>
 
                         <div id="linkPageWrap" class="d-none">
-                            <label for="link_page_path" class="form-label small text-muted mb-1">Choose Public Page</label>
+                            <label for="link_page_path" class="form-label small mb-1" style="color: #000000;">Choose Public Page</label>
                             <select id="link_page_path" class="form-select" onchange="syncLinkValue()">
                                 <option value="">-- Select a page --</option>
                                 <?php foreach ($publicPageOptions as $pUrl => $pLabel): ?>
@@ -483,7 +483,7 @@ $publicPageOptions = [
                         </div>
 
                         <div id="linkCustomWrap" class="d-none">
-                            <label for="link_custom" class="form-label small text-muted mb-1">Custom URL or Path</label>
+                            <label for="link_custom" class="form-label small mb-1" style="color: #000000;">Custom URL or Path</label>
                             <input type="text" id="link_custom" class="form-control" placeholder="e.g. https://anrf.gov.in/... or custom-page.php" oninput="syncLinkValue()">
                         </div>
 
@@ -495,7 +495,7 @@ $publicPageOptions = [
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-cancel-blue" data-bs-dismiss="modal">Cancel</button>
                     <button type="submit" class="btn btn-pages-primary" id="modalSubmitBtn" data-loading-text="Saving...">Save Headline</button>
                 </div>
             </form>

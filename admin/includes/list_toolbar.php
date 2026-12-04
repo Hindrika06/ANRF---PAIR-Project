@@ -86,7 +86,7 @@ if (!function_exists('renderListToolbar')) {
                 <div class="col-12 col-md-4">
                     <label for="toolbarSearchInput" class="visually-hidden">Search</label>
                     <div class="input-group input-group-sm">
-                        <span class="input-group-text bg-white border-end-0 text-muted"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></span>
+                        <span class="input-group-text bg-white border-end-0" style="color: #000000; border-color: #024283;"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></span>
                         <input type="search" id="toolbarSearchInput" name="search" class="form-control border-start-0"
                                placeholder="<?= htmlspecialchars($searchPlaceholder, ENT_QUOTES, 'UTF-8') ?>"
                                value="<?= htmlspecialchars($search, ENT_QUOTES, 'UTF-8') ?>">
@@ -132,7 +132,7 @@ if (!function_exists('renderListToolbar')) {
                         <i class="fa-solid fa-filter me-1" aria-hidden="true"></i>Filter
                     </button>
                     <?php if ($hasActiveFilters): ?>
-                        <a href="<?= htmlspecialchars($clearUrl, ENT_QUOTES, 'UTF-8') ?>" class="btn btn-sm btn-outline-secondary">
+                        <a href="<?= htmlspecialchars($clearUrl, ENT_QUOTES, 'UTF-8') ?>" class="btn btn-sm btn-cancel-blue">
                             Clear
                         </a>
                     <?php endif; ?>
@@ -199,7 +199,7 @@ if (!function_exists('renderPaginationBar')) {
         };
         ?>
         <div class="pages-pagination-bar">
-            <div class="text-muted small fw-medium">
+            <div class="small fw-medium" style="color: #000000;">
                 Showing <strong><?= $from ?>&ndash;<?= $to ?></strong> of <strong><?= $totalRecords ?></strong> <?= htmlspecialchars($itemLabel, ENT_QUOTES, 'UTF-8') ?>
             </div>
             <?php if ($totalPages > 1): ?>
