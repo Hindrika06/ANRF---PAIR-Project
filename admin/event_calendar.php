@@ -528,11 +528,11 @@ include 'loader.php';
                                     $uni_label = ($row['university_id'] === 'all') ? 'All Universities' : getInstituteLabel($row['university_id']);
                                     $date_label = date("d M Y", strtotime($row['event_date']));
                                     $st = strtolower((string)($row['status'] ?? 'upcoming'));
-                                    $stClass = match ($st) {
+                                    $stClassMap = [
                                         'ongoing' => 'badge-pastel-warning',
                                         'completed' => 'badge-pastel-mint',
-                                        default => 'badge-pastel-info',
-                                    };
+                                    ];
+                                    $stClass = $stClassMap[$st] ?? 'badge-pastel-info';
                                     $isPub = ((int)$row['publish_status'] === 1);
                                     $rowJson = htmlspecialchars(json_encode($row), ENT_QUOTES, 'UTF-8');
                                 ?>

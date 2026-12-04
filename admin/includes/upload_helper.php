@@ -21,12 +21,21 @@ if (!function_exists('validateAndSaveImageUpload')) {
         $err = (int)($file['error'] ?? UPLOAD_ERR_NO_FILE);
 
         if ($err !== UPLOAD_ERR_OK) {
-            $errMsg = match ($err) {
-                UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'exceeds max upload size',
-                UPLOAD_ERR_PARTIAL => 'partially uploaded',
-                UPLOAD_ERR_NO_FILE => 'no file uploaded',
-                default => 'upload error',
-            };
+            switch ($err) {
+                case UPLOAD_ERR_INI_SIZE:
+                case UPLOAD_ERR_FORM_SIZE:
+                    $errMsg = 'exceeds max upload size';
+                    break;
+                case UPLOAD_ERR_PARTIAL:
+                    $errMsg = 'partially uploaded';
+                    break;
+                case UPLOAD_ERR_NO_FILE:
+                    $errMsg = 'no file uploaded';
+                    break;
+                default:
+                    $errMsg = 'upload error';
+                    break;
+            }
             return ['ok' => false, 'reason' => $errMsg, 'name' => $origName];
         }
 

@@ -177,7 +177,7 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['a
         if (is_string($rawIds)) {
             $rawIds = array_filter(explode(',', $rawIds));
         }
-        $photoIds = array_values(array_unique(array_filter(array_map('intval', (array)$rawIds), fn($v) => $v > 0)));
+        $photoIds = array_values(array_unique(array_filter(array_map('intval', (array)$rawIds), function ($v) { return $v > 0; })));
         if (!$album_id || empty($photoIds)) {
             $error = 'Please select at least one photo to delete.';
         } else {

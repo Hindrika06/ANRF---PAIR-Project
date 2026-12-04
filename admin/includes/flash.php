@@ -22,15 +22,15 @@ if (!function_exists('setFlash')) {
         }
         $allowed = ['success', 'danger', 'warning', 'info'];
         $safeType = in_array($type, $allowed, true) ? $type : 'info';
+        $titleMap = [
+            'success' => 'Saved',
+            'danger'  => 'Error',
+            'warning' => 'Notice',
+        ];
         $_SESSION['pages_flashes'][] = [
             'type' => $safeType,
             'message' => $message,
-            'title' => $title ?? match ($safeType) {
-                'success' => 'Saved',
-                'danger'  => 'Error',
-                'warning' => 'Notice',
-                default   => 'Info',
-            },
+            'title' => $title ?? ($titleMap[$safeType] ?? 'Info'),
         ];
     }
 }
@@ -62,14 +62,14 @@ if (!function_exists('renderFlashMessages')) {
             return;
         }
 
+        $iconMap = [
+            'success' => 'fa-circle-check',
+            'danger'  => 'fa-circle-exclamation',
+            'warning' => 'fa-triangle-exclamation',
+        ];
         foreach ($flashes as $fl) {
             $type = $fl['type'] ?? 'info';
-            $icon = match ($type) {
-                'success' => 'fa-circle-check',
-                'danger'  => 'fa-circle-exclamation',
-                'warning' => 'fa-triangle-exclamation',
-                default   => 'fa-circle-info',
-            };
+            $icon = $iconMap[$type] ?? 'fa-circle-info';
             ?>
             <div class="alert alert-<?= htmlspecialchars($type, ENT_QUOTES, 'UTF-8') ?> alert-dismissible fade show d-flex align-items-center gap-2 mb-3" role="alert">
                 <i class="fa-solid <?= $icon ?>" aria-hidden="true"></i>
@@ -83,15 +83,15 @@ if (!function_exists('renderFlashMessages')) {
         }
 
         // Also show Bootstrap 5 Toast for instant feedback
+        $hdrBgMap = [
+            'success' => '#166534',
+            'danger'  => '#b91c1c',
+            'warning' => '#92400e',
+        ];
         echo '<div class="toast-container pages-toast-container" aria-live="polite" aria-atomic="true">';
         foreach ($flashes as $fl) {
             $type = $fl['type'] ?? 'info';
-            $hdrBg = match ($type) {
-                'success' => '#166534',
-                'danger'  => '#b91c1c',
-                'warning' => '#92400e',
-                default   => '#024283',
-            };
+            $hdrBg = $hdrBgMap[$type] ?? '#024283';
             ?>
             <div class="toast pages-toast border-0 shadow-lg" role="status" aria-live="polite" aria-atomic="true">
                 <div class="toast-header text-white" style="background-color: <?= $hdrBg ?>;">
