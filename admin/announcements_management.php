@@ -2,6 +2,9 @@
 require_once 'auth_check.php';
 require_once 'role_access.php';
 require_once 'includes/csrf.php';
+require_once 'includes/flash.php';
+require_once 'includes/list_toolbar.php';
+require_once 'includes/empty_state.php';
 
 // Auth Guard: Only Super Admin can manage announcements ticker
 if (!isSuperAdmin()) {
@@ -12,8 +15,14 @@ if (!isSuperAdmin()) {
 require_once 'config/db.php';
 ensureCsrfToken();
 
-$success = false;
 $error   = '';
+$reopenModal = false;
+$formValues = [
+    'edit_id' => '',
+    'title' => '',
+    'link' => '',
+    'is_active' => 1,
+];
 
 // Clean Action URL (prevents GET action/id parameters from leaking into POST forms)
 $cleanActionUrl = 'announcements_management.php' . (!empty($_GET['prefix']) ? '?prefix=' . urlencode($_GET['prefix']) : '');
@@ -72,9 +81,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
         if (!$deleteId || $deleteId <= 0) {
             $error = 'Invalid announcement selected for deletion.';
         } else {
+            $stmtName = $pdo->prepare("SELECT title FROM `announcements` WHERE id = :id");
+            $stmtName->execute([':id' => $deleteId]);
+            $annTitle = $stmtName->fetchColumn() ?: ('Ticker #' . $deleteId);
+
             $stmt = $pdo->prepare("DELETE FROM `announcements` WHERE id = :id");
             $stmt->execute([':id' => $deleteId]);
-            adminRedirect(['success_msg' => 'deleted']);
+            setFlash('success', "News ticker item \"" . mb_substr($annTitle, 0, 60) . "\" deleted.");
+            adminRedirect();
         }
     } catch (PDOException $e) {
         $error = logAndFriendlyDbError($e, 'announcements_delete', 'Failed to delete announcement. Please try again.');
@@ -83,24 +97,27 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
     }
 }
 
-// 2. SHOW QUICK SUCCESS MESSAGES POST-REDIRECT
-if (isset($_GET['success_msg'])) {
-    $success = true;
-}
-
 // 3. HANDLE FORM SUBMISSIONS (ADD OR EDIT)
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !== 'delete') {
+    $formValues = [
+        'edit_id' => trim($_POST['edit_id'] ?? ''),
+        'title' => trim($_POST['title'] ?? ''),
+        'link' => trim($_POST['link'] ?? ''),
+        'is_active' => isset($_POST['is_active']) ? 1 : 0,
+    ];
     try {
         requireCsrfPost();
-        $title     = trim($_POST['title'] ?? '');
-        $link      = trim($_POST['link'] ?? '');
-        $is_active = isset($_POST['is_active']) ? 1 : 0;
-        $edit_id   = !empty($_POST['edit_id']) ? (int)$_POST['edit_id'] : null;
+        $title     = $formValues['title'];
+        $link      = $formValues['link'];
+        $is_active = $formValues['is_active'];
+        $edit_id   = !empty($formValues['edit_id']) ? (int)$formValues['edit_id'] : null;
 
         if ($title === '') {
             $error = 'Announcement text/title is required.';
+            $reopenModal = true;
         } elseif (!isSafeTargetUrl($link)) {
             $error = 'Invalid URL format. Enter a valid https/http URL or safe internal page path.';
+            $reopenModal = true;
         } else {
             if ($edit_id) {
                 $stmt = $pdo->prepare("UPDATE `announcements` SET title = :title, link = :link, is_active = :is_active WHERE id = :id");
@@ -110,7 +127,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !=
                     ':is_active' => $is_active,
                     ':id'        => $edit_id
                 ]);
-                adminRedirect(['success_msg' => 'updated']);
+                setFlash('success', "News ticker item updated.");
+                adminRedirect();
             } else {
                 $stmt = $pdo->prepare("INSERT INTO `announcements` (title, link, is_active) VALUES (:title, :link, :is_active)");
                 $stmt->execute([
@@ -118,20 +136,56 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !=
                     ':link'      => $link,
                     ':is_active' => $is_active
                 ]);
-                adminRedirect(['success_msg' => 'inserted']);
+                setFlash('success', "News ticker item added.");
+                adminRedirect();
             }
         }
     } catch (PDOException $e) {
         $error = logAndFriendlyDbError($e, 'announcements_save', 'Could not save the announcement. Please try again.');
+        $reopenModal = true;
     } catch (RuntimeException $e) {
         $error = $e->getMessage();
+        $reopenModal = true;
     }
 }
 
-// Fetch all announcements
+// Filters & Server-side Pagination
+$search = trim($_GET['search'] ?? '');
+$filterStatus = trim($_GET['status'] ?? '');
+$isFiltered = ($search !== '' || $filterStatus !== '');
+$pg = getPaginationState(10);
+
+$where = [];
+$binds = [];
+if ($search !== '') {
+    $where[] = "(title LIKE :search OR link LIKE :search)";
+    $binds[':search'] = '%' . $search . '%';
+}
+if ($filterStatus === '1' || $filterStatus === '0') {
+    $where[] = "is_active = :active";
+    $binds[':active'] = (int)$filterStatus;
+}
+$whereSql = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
+
 $announcements = [];
+$total_records = 0;
+$total_pages = 1;
+$page = $pg['page'];
 try {
-    $stmt = $pdo->query("SELECT * FROM `announcements` ORDER BY id DESC");
+    $cntStmt = $pdo->prepare("SELECT COUNT(*) FROM `announcements` $whereSql");
+    $cntStmt->execute($binds);
+    $total_records = (int)$cntStmt->fetchColumn();
+    $total_pages = max(1, (int)ceil($total_records / $pg['per_page']));
+    $page = min($pg['page'], $total_pages);
+    $offset = ($page - 1) * $pg['per_page'];
+
+    $stmt = $pdo->prepare("SELECT * FROM `announcements` $whereSql ORDER BY id DESC LIMIT :limit OFFSET :offset");
+    $stmt->bindValue(':limit', $pg['per_page'], PDO::PARAM_INT);
+    $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+    foreach ($binds as $k => $v) {
+        $stmt->bindValue($k, $v);
+    }
+    $stmt->execute();
     $announcements = $stmt->fetchAll(PDO::FETCH_ASSOC);
 } catch (PDOException $e) {
     $error = $error !== '' ? $error : logAndFriendlyDbError($e, 'announcements_fetch', 'Could not load announcements.');
@@ -143,133 +197,112 @@ try {
 <?php include 'sidebar.php'; ?>
 <?php include 'loader.php'; ?>
 
-<style>
-    .btn-xs {
-        padding: 4px 10px;
-        font-size: 11.5px;
-        font-weight: 600;
-        border-radius: 4px;
-        white-space: nowrap;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-    }
-    .table td, .table th {
-        vertical-align: middle;
-    }
-    .action-btn-group {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 6px;
-        flex-wrap: nowrap;
-    }
-</style>
-
 <div id="main-wrapper">
     <div class="content-body default-height">
         <div class="container-fluid">
             
             <?php include 'institute_banner.php'; ?>
 
-            <div class="page-titles">
-                <ol class="breadcrumb">
-                    <li class="breadcrumb-item"><a href="dashboard.php">Dashboard</a></li>
-                    <li class="breadcrumb-item active"><a href="javascript:void(0)">Announcements</a></li>
-                </ol>
-            </div>
+            <?php
+            renderPagesHeader(
+                'News Ticker',
+                'Manage scrolling headlines and links shown in the homepage What\'s New ticker.'
+            );
+            renderFlashMessages($error);
+            ?>
 
-            <?php if ($success): ?>
-            <div class="alert alert-success alert-dismissible fade show" role="alert">
-                <i class="fa fa-check-circle me-2"></i>
-                <strong>Success!</strong> Announcements updated successfully.
-                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-            </div>
-            <?php endif; ?>
+            <div class="card pages-card">
+                <?php
+                $addAnnBtn = '<button type="button" class="btn btn-sm btn-pages-primary" onclick="openAddModal()"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add Headline</button>';
+                renderListToolbar([
+                    'action' => 'announcements_management.php',
+                    'search' => $search,
+                    'search_placeholder' => 'Search headline or link...',
+                    'filters' => [
+                        [
+                            'name' => 'status',
+                            'label' => 'Status',
+                            'value' => $filterStatus,
+                            'options' => ['' => 'All Statuses', '1' => 'Active', '0' => 'Inactive'],
+                        ],
+                    ],
+                    'per_page' => $pg['per_page'],
+                    'add_button_html' => $addAnnBtn,
+                    'clear_url' => buildNavUrl('announcements_management.php'),
+                ]);
+                ?>
 
-            <?php if ($error !== ''): ?>
-            <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                <i class="fa fa-exclamation-circle me-2"></i>
-                <strong>Error:</strong> <?= htmlspecialchars($error) ?>
-                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-            </div>
-            <?php endif; ?>
-
-            <div class="card">
-                <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-                    <h4 class="card-title mb-0">Ticker Announcements & "What's New"</h4>
-                    <button type="button" class="btn btn-primary btn-sm px-3" onclick="openAddModal()">
-                        <i class="fa fa-plus me-1"></i> Add Announcement
-                    </button>
-                </div>
-                <div class="card-body">
-                    <!-- Hidden POST Delete Form (Uses Explicit Action URL) -->
-                    <form id="deleteAnnouncementForm" method="POST" action="<?= htmlspecialchars($cleanActionUrl) ?>" style="display: none;">
-                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
-                        <input type="hidden" name="action" value="delete">
-                        <input type="hidden" name="delete_id" id="delete_id_input" value="">
-                    </form>
-
+                <?php if (empty($announcements)): ?>
+                    <?php renderEmptyState(
+                        'fa-solid fa-bullhorn',
+                        'No news ticker headlines yet',
+                        'Add headlines to scroll across the homepage What\'s New banner.',
+                        $addAnnBtn,
+                        $isFiltered,
+                        buildNavUrl('announcements_management.php')
+                    ); ?>
+                <?php else: ?>
                     <div class="table-responsive">
-                        <table class="table table-striped table-hover align-middle mb-0">
+                        <table class="table pages-table pages-table-mobile align-middle mb-0">
                             <thead>
                                 <tr>
-                                    <th>Message / Title</th>
+                                    <th style="width: 55px;">S.No</th>
+                                    <th>Message / Headline</th>
                                     <th>Link Target</th>
                                     <th style="width: 110px;">Status</th>
-                                    <th style="width: 220px; text-align: center;">Actions</th>
+                                    <th style="width: 130px; text-align: right;">Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                <?php if (empty($announcements)): ?>
+                                <?php $sno = $offset + 1; foreach ($announcements as $a):
+                                    $jsonAnn = json_encode($a, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
+                                ?>
                                 <tr>
-                                    <td colspan="4" class="text-center text-muted py-4">No custom ticker announcements added. Fallback static ticker values will display on the home screen.</td>
+                                    <td data-label="S.No"><span class="pages-index-badge"><?= $sno++ ?></span></td>
+                                    <td data-label="Headline"><strong class="text-dark"><?= htmlspecialchars($a['title']) ?></strong></td>
+                                    <td data-label="Link">
+                                        <?php 
+                                        $safeLink = getSafeAnnouncementUrl($a['link']);
+                                        if (!empty($safeLink)): 
+                                        ?>
+                                            <a href="<?= htmlspecialchars($safeLink) ?>" target="_blank" rel="noopener noreferrer" class="text-primary fw-medium">
+                                                <i class="fa-solid fa-arrow-up-right-from-square me-1"></i><?= htmlspecialchars($a['link']) ?>
+                                            </a>
+                                        <?php elseif (!empty($a['link'])): ?>
+                                            <span class="text-danger small"><i class="fa-solid fa-triangle-exclamation me-1"></i><?= htmlspecialchars($a['link']) ?> (Unsafe/Invalid)</span>
+                                        <?php else: ?>
+                                            <span class="text-muted small">(No link)</span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td data-label="Status">
+                                        <span class="badge <?= $a['is_active'] ? 'badge-aa-active' : 'badge-aa-inactive' ?>">
+                                            <?= $a['is_active'] ? 'Active' : 'Inactive' ?>
+                                        </span>
+                                    </td>
+                                    <td data-label="Actions" class="text-end">
+                                        <div class="pages-row-actions">
+                                            <button type="button" class="btn btn-action-icon btn-action-view" onclick='viewAnnouncement(<?= $jsonAnn ?>)' data-bs-toggle="tooltip" title="View headline" aria-label="View headline">
+                                                <i class="fa-solid fa-eye" aria-hidden="true"></i>
+                                            </button>
+                                            <button type="button" class="btn btn-action-icon btn-action-edit" onclick='openEditModal(<?= $jsonAnn ?>)' data-bs-toggle="tooltip" title="Edit headline" aria-label="Edit headline">
+                                                <i class="fa-solid fa-pencil" aria-hidden="true"></i>
+                                            </button>
+                                            <button type="button" class="btn btn-action-icon btn-action-delete js-pages-delete"
+                                                    data-id="<?= (int)$a['id'] ?>"
+                                                    data-item-name="<?= htmlspecialchars(mb_substr($a['title'], 0, 50)) ?>"
+                                                    data-form-action="<?= htmlspecialchars($cleanActionUrl) ?>"
+                                                    data-bs-toggle="tooltip" title="Delete headline" aria-label="Delete headline">
+                                                <i class="fa-solid fa-trash" aria-hidden="true"></i>
+                                            </button>
+                                        </div>
+                                    </td>
                                 </tr>
-                                <?php else: ?>
-                                    <?php foreach ($announcements as $a):
-                                        $jsonAnn = json_encode($a, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
-                                    ?>
-                                    <tr>
-                                        <td><strong class="text-dark"><?= htmlspecialchars($a['title']) ?></strong></td>
-                                        <td>
-                                            <?php 
-                                            $safeLink = getSafeAnnouncementUrl($a['link']);
-                                            if (!empty($safeLink)): 
-                                            ?>
-                                                <a href="<?= htmlspecialchars($safeLink) ?>" target="_blank" rel="noopener noreferrer" class="text-info font-w500">
-                                                    <i class="fa fa-external-link me-1"></i><?= htmlspecialchars($a['link']) ?>
-                                                </a>
-                                            <?php elseif (!empty($a['link'])): ?>
-                                                <span class="text-danger small"><i class="fa fa-exclamation-triangle me-1"></i><?= htmlspecialchars($a['link']) ?> (Unsafe/Invalid)</span>
-                                            <?php else: ?>
-                                                <span class="text-muted small">(No link)</span>
-                                            <?php endif; ?>
-                                        </td>
-                                        <td>
-                                            <span class="badge <?= $a['is_active'] ? 'bg-success' : 'bg-secondary' ?>">
-                                                <?= $a['is_active'] ? 'Active' : 'Inactive' ?>
-                                            </span>
-                                        </td>
-                                        <td class="text-center">
-                                            <div class="action-btn-group">
-                                                <button type="button" class="btn btn-info btn-xs text-white px-2" onclick='viewAnnouncement(<?= $jsonAnn ?>)'>
-                                                    <i class="fa fa-eye me-1"></i>View
-                                                </button>
-                                                <button type="button" class="btn btn-warning btn-xs text-white px-2" onclick='openEditModal(<?= $jsonAnn ?>)'>
-                                                    <i class="fa fa-pencil me-1"></i>Edit
-                                                </button>
-                                                <button type="button" class="btn btn-danger btn-xs text-white px-2" onclick="confirmDeleteAnnouncement(<?= (int)$a['id'] ?>)">
-                                                    <i class="fa fa-trash me-1"></i>Delete
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                    <?php endforeach; ?>
-                                <?php endif; ?>
+                                <?php endforeach; ?>
                             </tbody>
                         </table>
                     </div>
-                </div>
+                    <?php renderPaginationBar($page, $total_pages, $total_records, $pg['per_page'], ['search' => $search, 'status' => $filterStatus], 'headlines'); ?>
+                <?php endif; ?>
             </div>
 
         </div>
@@ -280,31 +313,31 @@ try {
 <div class="modal fade" id="announcementModal" tabindex="-1" role="dialog" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
-            <form method="POST" action="<?= htmlspecialchars($cleanActionUrl) ?>">
-                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
-                <input type="hidden" name="edit_id" id="edit_id" value="">
+            <form method="POST" action="<?= htmlspecialchars($cleanActionUrl) ?>" data-pages-validate="true" novalidate>
+                <?= csrfHiddenInput() ?>
+                <input type="hidden" name="edit_id" id="edit_id" value="<?= htmlspecialchars($formValues['edit_id']) ?>">
                 <div class="modal-header">
-                    <h5 class="modal-title" id="modalTitle">Add Announcement</h5>
+                    <h5 class="modal-title" id="modalTitle">Add News Ticker Headline</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
                     <div class="mb-3">
-                        <label class="form-label font-w600 text-dark">Announcement Text <span class="text-danger">*</span></label>
-                        <textarea name="title" id="title" class="form-control" rows="3" placeholder="📢 Enter headline text to show on homepage" required></textarea>
+                        <label for="title" class="form-label fw-semibold text-dark">Announcement Text <span class="text-danger">*</span></label>
+                        <textarea name="title" id="title" class="form-control" rows="3" placeholder="Enter headline text to show on homepage" required><?= htmlspecialchars($formValues['title']) ?></textarea>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label font-w600 text-dark">Link Path / URL</label>
-                        <input type="text" name="link" id="link" class="form-control" placeholder="e.g. event-detail.php?id=5 or a full URL">
+                        <label for="link" class="form-label fw-semibold text-dark">Link Path / URL</label>
+                        <input type="text" name="link" id="link" class="form-control" value="<?= htmlspecialchars($formValues['link']) ?>" placeholder="e.g. event-detail.php?id=5 or https://...">
                         <div class="form-text text-muted">Optional. Leave empty if the announcement shouldn't be clickable.</div>
                     </div>
                     <div class="mb-3 form-check form-switch" style="padding-left: 2.5em;">
-                        <input type="checkbox" name="is_active" id="is_active" class="form-check-input" value="1" checked>
-                        <label class="form-check-label font-w600 text-dark" for="is_active">Publish immediately (Show in scrolling ticker)</label>
+                        <input type="checkbox" name="is_active" id="is_active" class="form-check-input" value="1" <?= $formValues['is_active'] ? 'checked' : '' ?>>
+                        <label class="form-check-label fw-semibold text-dark" for="is_active">Publish immediately (Show in scrolling ticker)</label>
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary light" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-primary" id="modalSubmitBtn">Save Announcement</button>
+                    <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-pages-primary" id="modalSubmitBtn" data-loading-text="Saving...">Save Headline</button>
                 </div>
             </form>
         </div>
@@ -322,6 +355,9 @@ try {
         var modalElem = document.getElementById('announcementModal');
         if (modalElem) {
             announcementModal = new bootstrap.Modal(modalElem);
+            <?php if ($reopenModal): ?>
+            announcementModal.show();
+            <?php endif; ?>
         }
     });
 
@@ -362,22 +398,6 @@ try {
         });
     }
 
-    function confirmDeleteAnnouncement(id) {
-        if (typeof ANRFModal !== 'undefined' && ANRFModal.confirm) {
-            ANRFModal.confirm({
-                title: 'Delete Ticker?',
-                message: 'Are you sure you want to delete this announcement ticker? This action cannot be undone.',
-                confirmText: 'Delete',
-                onConfirm: function() {
-                    document.getElementById('delete_id_input').value = id;
-                    document.getElementById('deleteAnnouncementForm').submit();
-                }
-            });
-        } else if (confirm('Are you sure you want to delete this announcement ticker?')) {
-            document.getElementById('delete_id_input').value = id;
-            document.getElementById('deleteAnnouncementForm').submit();
-        }
-    }
 </script>
 
 <?php include 'includes/view_modal.php'; ?>

@@ -2,21 +2,23 @@
 require_once 'auth_check.php';
 require_once 'role_access.php';
 require_once 'includes/csrf.php';
+require_once 'includes/flash.php';
+require_once 'includes/list_toolbar.php';
+require_once 'includes/empty_state.php';
 requireHubAdmin();
 
 date_default_timezone_set('Asia/Kolkata');
 require_once 'config/db.php';
 
 // Resolve current institute prefix according to role access rules
-// Super Admin can view specific or 'all'; Institute Admin is STRICTLY locked to $_SESSION['institute_prefix']
 $prefix = resolveAdminPrefix();
 $isSuper = isSuperAdmin();
 
 // Generate CSRF Token for Form Security
 ensureCsrfToken();
 
-$success = false;
 $error   = '';
+$reopenModal = false;
 
 // 0. Self-healing DB Schema Check
 try {
@@ -93,17 +95,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
         if (!empty($row['image_path']) && file_exists('../' . $row['image_path'])) {
             @unlink('../' . $row['image_path']);
         }
-        adminRedirect(['success_msg' => 'deleted']);
+        $bTitle = $row['title'] ?: ($row['caption'] ?: ('Banner #' . $deleteId));
+        setFlash('success', "Homepage banner \"{$bTitle}\" deleted.");
+        adminRedirect();
     } catch (PDOException $e) {
         $error = logAndFriendlyDbError($e, 'banner_delete', 'Failed to delete poster. Please try again.');
     } catch (RuntimeException $e) {
         $error = $e->getMessage();
     }
-}
-
-// 2. SHOW QUICK SUCCESS MESSAGES POST-REDIRECT
-if (isset($_GET['success_msg'])) {
-    $success = true;
 }
 
 /**
@@ -365,10 +364,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && (!isset($_POST['action']) |
                 @unlink('../' . $oldImageToDelete);
             }
 
-            adminRedirect(['success_msg' => 'updated']);
+            setFlash('success', "Homepage banner \"{$title}\" updated.");
+            adminRedirect();
         } else {
             // Mode = CREATE: Always INSERT as a brand new separate record.
-            // Never update or overwrite any existing banner record or image.
             if (!$imagePath) {
                 throw new RuntimeException("Poster image file is required for new entries.");
             }
@@ -389,34 +388,68 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && (!isset($_POST['action']) |
                 ':display_order'     => $display_order,
                 ':status'            => $status
             ]);
-            adminRedirect(['success_msg' => 'inserted']);
+            setFlash('success', "Homepage banner \"{$title}\" created.");
+            adminRedirect();
         }
     } catch (PDOException $e) {
         if (!empty($newUploadedFilePath) && file_exists($newUploadedFilePath)) {
             @unlink($newUploadedFilePath);
         }
         $error = logAndFriendlyDbError($e, 'banner_save', 'Could not save the homepage banner. Please try again.');
+        $reopenModal = true;
     } catch (Exception $e) {
         $error = $e->getMessage();
-        // If an exception occurred during creation or update, clean up any orphaned newly uploaded file
+        $reopenModal = true;
         if (!empty($newUploadedFilePath) && file_exists($newUploadedFilePath)) {
             @unlink($newUploadedFilePath);
         }
     }
 }
 
-// Fetch banners for table display respecting role & institute context
+// Filters & Server-side Pagination
+$search = trim($_GET['search'] ?? '');
+$filterStatus = trim($_GET['status'] ?? '');
+$isFiltered = ($search !== '' || $filterStatus !== '');
+$pg = getPaginationState(10);
+
+$where = [];
+$binds = [];
+if (!($isSuper && $prefix === 'all')) {
+    $where[] = "LOWER(TRIM(COALESCE(institute_prefix, ''))) IN (:prefix, 'all', '')";
+    $binds[':prefix'] = strtolower(trim($prefix));
+}
+if ($search !== '') {
+    $where[] = "(title LIKE :search OR short_description LIKE :search OR caption LIKE :search)";
+    $binds[':search'] = '%' . $search . '%';
+}
+if (in_array($filterStatus, ['Active', 'Inactive'], true)) {
+    $where[] = "status = :status";
+    $binds[':status'] = $filterStatus;
+}
+$whereSql = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
+
 $banners = [];
+$total_records = 0;
+$total_pages = 1;
+$page = $pg['page'];
 try {
-    if ($isSuper && $prefix === 'all') {
-        $stmt = $pdo->query("SELECT * FROM `homepage_banners` ORDER BY display_order ASC, start_datetime DESC, id DESC");
-    } else {
-        $stmt = $pdo->prepare("SELECT * FROM `homepage_banners` WHERE LOWER(TRIM(COALESCE(institute_prefix, ''))) IN (:prefix, 'all', '') ORDER BY display_order ASC, start_datetime DESC, id DESC");
-        $stmt->execute([':prefix' => strtolower(trim($prefix))]);
+    $cntStmt = $pdo->prepare("SELECT COUNT(*) FROM `homepage_banners` $whereSql");
+    $cntStmt->execute($binds);
+    $total_records = (int)$cntStmt->fetchColumn();
+    $total_pages = max(1, (int)ceil($total_records / $pg['per_page']));
+    $page = min($pg['page'], $total_pages);
+    $offset = ($page - 1) * $pg['per_page'];
+
+    $stmt = $pdo->prepare("SELECT * FROM `homepage_banners` $whereSql ORDER BY display_order ASC, start_datetime DESC, id DESC LIMIT :limit OFFSET :offset");
+    $stmt->bindValue(':limit', $pg['per_page'], PDO::PARAM_INT);
+    $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+    foreach ($binds as $k => $v) {
+        $stmt->bindValue($k, $v);
     }
+    $stmt->execute();
     $banners = $stmt->fetchAll(PDO::FETCH_ASSOC);
 } catch (PDOException $e) {
-    // Silently catch fetch errors
+    $error = $error !== '' ? $error : logAndFriendlyDbError($e, 'banner_fetch', 'Could not load homepage banners.');
 }
 
 $nowStr = date('Y-m-d H:i:s');
@@ -502,155 +535,155 @@ $nowStr = date('Y-m-d H:i:s');
 
             <?php include 'institute_banner.php'; ?>
 
-            <div class="page-titles">
-                <ol class="breadcrumb">
-                    <li class="breadcrumb-item"><a href="dashboard.php">Dashboard</a></li>
-                    <li class="breadcrumb-item active"><a href="javascript:void(0)">Homepage Banners & Posters</a></li>
-                </ol>
-            </div>
+            <?php
+            renderPagesHeader(
+                'Homepage Banners',
+                'Manage hero posters and scheduled banners displayed in the public homepage slider.'
+            );
+            renderFlashMessages($error);
+            ?>
 
-            <?php if ($success): ?>
-            <div class="alert alert-success alert-dismissible fade show" role="alert">
-                <strong>Success!</strong> Homepage banners & posters updated successfully.
-                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-            </div>
-            <?php endif; ?>
+            <div class="card pages-card">
+                <?php
+                $addBannerBtn = '<button type="button" class="btn btn-sm btn-pages-primary" id="openAddModalBtn" onclick="openAddModal()"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add Banner</button>';
+                renderListToolbar([
+                    'action' => 'banner_management.php',
+                    'search' => $search,
+                    'search_placeholder' => 'Search banner title or description...',
+                    'filters' => [
+                        [
+                            'name' => 'status',
+                            'label' => 'Status',
+                            'value' => $filterStatus,
+                            'options' => ['' => 'All Statuses', 'Active' => 'Active', 'Inactive' => 'Inactive'],
+                        ],
+                    ],
+                    'per_page' => $pg['per_page'],
+                    'add_button_html' => $addBannerBtn,
+                    'clear_url' => buildNavUrl('banner_management.php'),
+                ]);
+                ?>
 
-            <?php if ($error !== ''): ?>
-            <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                <strong>Error:</strong> <?= htmlspecialchars($error) ?>
-                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-            </div>
-            <?php endif; ?>
-
-            <div class="card">
-                <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-                    <div>
-                        <h4 class="card-title mb-0">Automatic Homepage Poster & Event Banner System</h4>
-                        <small class="text-muted"><i class="fa fa-clock me-1"></i> Server Time (Asia/Kolkata): <strong><?= date('d-M-Y h:i A') ?></strong></small>
-                    </div>
-                    <button type="button" class="btn btn-success btn-sm text-white px-3" id="openAddModalBtn" onclick="openAddModal()" style="background-color: var(--bs-btn-bg, #00c853) !important; border-color: var(--bs-btn-bg, #00c853) !important; color: #ffffff !important; border-radius: 4px; font-weight: 600;">
-                        <i class="fa fa-plus me-1"></i> Add Event Poster / Slide
-                    </button>
-                </div>
-                <div class="card-body">
-                    <!-- Hidden POST Delete Form for CSRF Protection -->
-                    <form id="deletePostForm" method="POST" action="<?= buildNavUrl('banner_management.php') ?>" style="display: none;">
-                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
-                        <input type="hidden" name="action" value="delete">
-                        <input type="hidden" name="delete_id" id="delete_id_input" value="">
-                    </form>
-
+                <?php if (empty($banners)): ?>
+                    <?php renderEmptyState(
+                        'fa-solid fa-image',
+                        'No homepage banners configured',
+                        'Upload a poster or event banner to highlight announcements on the homepage carousel.',
+                        $addBannerBtn,
+                        $isFiltered,
+                        buildNavUrl('banner_management.php')
+                    ); ?>
+                <?php else: ?>
                     <div class="table-responsive">
-                        <table class="table table-striped table-hover align-middle">
+                        <table class="table pages-table pages-table-mobile align-middle">
                             <thead>
                                 <tr>
                                     <th style="width: 90px;">Poster</th>
-                                    <th>Title & Details</th>
+                                    <th>Title &amp; Details</th>
                                     <th style="width: 110px;">Institute</th>
-                                    <th style="width: 220px;">Active Schedule (IST)</th>
-                                    <th style="width: 140px;">Calculated State</th>
-                                    <th style="width: 90px; text-align: center;">Priority</th>
-                                    <th style="width: 100px; text-align: center;">Actions</th>
+                                    <th style="width: 210px;">Active Schedule (IST)</th>
+                                    <th style="width: 130px;">State</th>
+                                    <th style="width: 85px; text-align: center;">Order</th>
+                                    <th style="width: 135px; text-align: right;">Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                <?php if (empty($banners)): ?>
-                                <tr>
-                                    <td colspan="7" class="text-center text-muted py-4">No custom posters configured for this context. The homepage will fall back to default assets or stay hidden if no active posters match current time.</td>
-                                </tr>
-                                <?php else: ?>
-                                    <?php foreach ($banners as $b):
-                                        $titleText = !empty($b['title']) ? $b['title'] : ($b['caption'] ?: 'Untitled Poster');
+                                <?php foreach ($banners as $b):
+                                    $titleText = !empty($b['title']) ? $b['title'] : ($b['caption'] ?: 'Untitled Poster');
 
-                                        // Calculate live schedule status
-                                        $stateLabel = '';
-                                        $stateBadgeClass = '';
+                                    $stateLabel = '';
+                                    $stateBadgeClass = '';
+                                    if ($b['status'] === 'Inactive') {
+                                        $stateLabel = 'Inactive';
+                                        $stateBadgeClass = 'inactive-badge';
+                                    } else {
+                                        $startTS = !empty($b['start_datetime']) ? strtotime($b['start_datetime']) : null;
+                                        $endTS   = !empty($b['end_datetime']) ? strtotime($b['end_datetime']) : null;
+                                        $nowTS   = strtotime($nowStr);
 
-                                        if ($b['status'] === 'Inactive') {
-                                            $stateLabel = '🔴 Inactive';
-                                            $stateBadgeClass = 'inactive-badge';
+                                        if ($endTS && $endTS < $nowTS) {
+                                            $stateLabel = 'Expired';
+                                            $stateBadgeClass = 'expired-badge';
+                                        } elseif ($startTS && $startTS > $nowTS) {
+                                            $stateLabel = 'Scheduled';
+                                            $stateBadgeClass = 'upcoming-badge';
                                         } else {
-                                            $startTS = !empty($b['start_datetime']) ? strtotime($b['start_datetime']) : null;
-                                            $endTS   = !empty($b['end_datetime']) ? strtotime($b['end_datetime']) : null;
-                                            $nowTS   = strtotime($nowStr);
-
-                                            if ($endTS && $endTS < $nowTS) {
-                                                $stateLabel = '⚫ Expired';
-                                                $stateBadgeClass = 'expired-badge';
-                                            } elseif ($startTS && $startTS > $nowTS) {
-                                                $stateLabel = '🟡 Scheduled';
-                                                $stateBadgeClass = 'upcoming-badge';
-                                            } else {
-                                                $stateLabel = '🟢 Active';
-                                                $stateBadgeClass = 'live-badge';
-                                            }
+                                            $stateLabel = 'Active';
+                                            $stateBadgeClass = 'live-badge';
                                         }
+                                    }
 
-                                        $canModify = canEditInstitute($b['institute_prefix'] ?? 'all');
-                                    ?>
-                                    <tr>
-                                        <td>
-                                            <a href="../<?= htmlspecialchars($b['image_path']) ?>" target="_blank">
-                                                <img src="../<?= htmlspecialchars($b['image_path']) ?>" alt="Poster" style="width: 75px; height: 50px; object-fit: contain; background: #f8fafc; border-radius: 6px; border: 1px solid #dee2e6; padding: 2px;">
+                                    $canModify = canEditInstitute($b['institute_prefix'] ?? 'all');
+                                    $bJson = htmlspecialchars(json_encode($b), ENT_QUOTES, 'UTF-8');
+                                ?>
+                                <tr>
+                                    <td data-label="Poster">
+                                        <a href="../<?= htmlspecialchars($b['image_path']) ?>" target="_blank" rel="noopener noreferrer">
+                                            <img src="../<?= htmlspecialchars($b['image_path']) ?>" alt="<?= htmlspecialchars($titleText) ?>" style="width: 75px; height: 50px; object-fit: contain; background: #f8fafc; border-radius: 6px; border: 1px solid #dee2e6; padding: 2px;">
+                                        </a>
+                                    </td>
+                                    <td data-label="Title">
+                                        <strong class="text-dark d-block"><?= htmlspecialchars($titleText) ?></strong>
+                                        <?php if (!empty($b['short_description'])): ?>
+                                            <small class="text-muted d-block text-truncate" style="max-width: 280px;"><?= htmlspecialchars($b['short_description']) ?></small>
+                                        <?php endif; ?>
+                                        <?php if (!empty($b['target_url'])): ?>
+                                            <a href="<?= htmlspecialchars($b['target_url']) ?>" target="_blank" rel="noopener noreferrer" class="small text-primary text-decoration-none">
+                                                <i class="fa-solid fa-arrow-up-right-from-square me-1"></i> Target Link
                                             </a>
-                                        </td>
-                                        <td>
-                                            <strong class="text-dark d-block"><?= htmlspecialchars($titleText) ?></strong>
-                                            <?php if (!empty($b['short_description'])): ?>
-                                                <small class="text-muted d-block text-truncate" style="max-width: 280px;"><?= htmlspecialchars($b['short_description']) ?></small>
-                                            <?php endif; ?>
-                                            <?php if (!empty($b['target_url'])): ?>
-                                                <a href="<?= htmlspecialchars($b['target_url']) ?>" target="_blank" class="small text-primary text-decoration-none">
-                                                    <i class="fa fa-external-link me-1"></i> Target Link
-                                                </a>
-                                            <?php endif; ?>
-                                        </td>
-                                        <td>
-                                            <span class="badge text-white" style="background-color: #475569;">
-                                                <?= htmlspecialchars(getInstituteLabel($b['institute_prefix'] ?? 'all')) ?>
-                                            </span>
-                                        </td>
-                                        <td>
-                                            <small class="d-block text-dark">
-                                                <i class="fa fa-play-circle text-success me-1"></i> <strong>Start:</strong>
-                                                <?= !empty($b['start_datetime']) ? date('d-M-Y h:i A', strtotime($b['start_datetime'])) : '<span class="text-muted">Immediate</span>' ?>
-                                            </small>
-                                            <small class="d-block text-dark mt-1">
-                                                <i class="fa fa-stop-circle text-danger me-1"></i> <strong>End:</strong>
-                                                <?= !empty($b['end_datetime']) ? date('d-M-Y h:i A', strtotime($b['end_datetime'])) : '<span class="text-muted">No Expiration</span>' ?>
-                                            </small>
-                                        </td>
-                                        <td>
-                                            <div class="status-badge-container <?= $stateBadgeClass ?>">
-                                                <?= $stateLabel ?>
-                                            </div>
-                                        </td>
-                                        <td class="text-center font-weight-bold">
-                                            <span class="badge bg-light text-dark border"><?= (int)$b['display_order'] ?></span>
-                                        </td>
-                                        <td class="text-center">
-                                            <button type="button" class="btn btn-info btn-xs me-1" onclick="viewBanner(<?= htmlspecialchars(json_encode($b)) ?>)">
-                                                <i class="fa fa-eye"></i> View
+                                        <?php endif; ?>
+                                    </td>
+                                    <td data-label="Institute">
+                                        <span class="badge bg-secondary">
+                                            <?= htmlspecialchars(getInstituteLabel($b['institute_prefix'] ?? 'all')) ?>
+                                        </span>
+                                    </td>
+                                    <td data-label="Schedule">
+                                        <small class="d-block text-dark">
+                                            <strong>Start:</strong>
+                                            <?= !empty($b['start_datetime']) ? date('d-M-Y h:i A', strtotime($b['start_datetime'])) : '<span class="text-muted">Immediate</span>' ?>
+                                        </small>
+                                        <small class="d-block text-dark mt-1">
+                                            <strong>End:</strong>
+                                            <?= !empty($b['end_datetime']) ? date('d-M-Y h:i A', strtotime($b['end_datetime'])) : '<span class="text-muted">No Expiration</span>' ?>
+                                        </small>
+                                    </td>
+                                    <td data-label="State">
+                                        <div class="status-badge-container <?= $stateBadgeClass ?>">
+                                            <?= $stateLabel ?>
+                                        </div>
+                                    </td>
+                                    <td data-label="Order" class="text-center fw-bold">
+                                        <span class="badge bg-light text-dark border"><?= (int)$b['display_order'] ?></span>
+                                    </td>
+                                    <td data-label="Actions" class="text-end">
+                                        <div class="pages-row-actions">
+                                            <button type="button" class="btn btn-action-icon btn-action-view" onclick='viewBanner(<?= $bJson ?>)' data-bs-toggle="tooltip" title="View banner" aria-label="View <?= htmlspecialchars($titleText) ?>">
+                                                <i class="fa-solid fa-eye" aria-hidden="true"></i>
                                             </button>
                                             <?php if ($canModify): ?>
-                                                <button class="btn btn-warning btn-xs me-1" onclick="openEditModal(<?= htmlspecialchars(json_encode($b)) ?>)">
-                                                    <i class="fa fa-pencil"></i> Edit
+                                                <button type="button" class="btn btn-action-icon btn-action-edit" onclick='openEditModal(<?= $bJson ?>)' data-bs-toggle="tooltip" title="Edit banner" aria-label="Edit <?= htmlspecialchars($titleText) ?>">
+                                                    <i class="fa-solid fa-pencil" aria-hidden="true"></i>
                                                 </button>
-                                                <button type="button" class="btn btn-danger btn-xs" onclick="confirmDeletePoster(<?= $b['id'] ?>)">
-                                                    <i class="fa fa-trash"></i> Delete
+                                                <button type="button" class="btn btn-action-icon btn-action-delete js-pages-delete"
+                                                        data-id="<?= (int)$b['id'] ?>"
+                                                        data-item-name="<?= htmlspecialchars($titleText) ?>"
+                                                        data-form-action="<?= htmlspecialchars(buildNavUrl('banner_management.php')) ?>"
+                                                        data-bs-toggle="tooltip" title="Delete banner" aria-label="Delete <?= htmlspecialchars($titleText) ?>">
+                                                    <i class="fa-solid fa-trash" aria-hidden="true"></i>
                                                 </button>
                                             <?php else: ?>
-                                                <span class="text-muted small"><i class="fa fa-lock me-1"></i> Read-Only</span>
+                                                <span class="text-muted small"><i class="fa-solid fa-lock me-1"></i> Read-Only</span>
                                             <?php endif; ?>
-                                        </td>
-                                    </tr>
-                                    <?php endforeach; ?>
-                                <?php endif; ?>
+                                        </div>
+                                    </td>
+                                </tr>
+                                <?php endforeach; ?>
                             </tbody>
                         </table>
                     </div>
-                </div>
+                    <?php renderPaginationBar($page, $total_pages, $total_records, $pg['per_page'], ['search' => $search, 'status' => $filterStatus], 'banners'); ?>
+                <?php endif; ?>
             </div>
 
         </div>
@@ -661,8 +694,8 @@ $nowStr = date('Y-m-d H:i:s');
 <div class="modal fade" id="slideModal" tabindex="-1" role="dialog" aria-hidden="true">
     <div class="modal-dialog modal-xl">
         <div class="modal-content">
-            <form method="POST" action="<?= buildNavUrl('banner_management.php') ?>" enctype="multipart/form-data" id="posterForm" autocomplete="off">
-                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
+            <form method="POST" action="<?= htmlspecialchars(buildNavUrl('banner_management.php')) ?>" enctype="multipart/form-data" id="posterForm" autocomplete="off" data-pages-validate="true" novalidate>
+                <?= csrfHiddenInput() ?>
                 <input type="hidden" name="form_mode" id="form_mode" value="create">
                 <input type="hidden" name="edit_id" id="edit_id" value="">
                 <?php if (!$isSuper): ?>
@@ -777,8 +810,8 @@ $nowStr = date('Y-m-d H:i:s');
                 </div>
 
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn text-white" id="submitBtn" style="background-color: #bc2121; border-color: #bc2121; font-weight: 600;"><i class="fa fa-save me-1"></i> Save Banner</button>
+                    <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-pages-primary" id="submitBtn" data-loading-text="Saving..."><i class="fa-solid fa-floppy-disk me-1"></i> Save Banner</button>
                 </div>
             </form>
         </div>
@@ -973,6 +1006,10 @@ $nowStr = date('Y-m-d H:i:s');
                 }
             });
         }
+        <?php if ($reopenModal): ?>
+        var modal = getSlideModalInstance();
+        if (modal) modal.show();
+        <?php endif; ?>
     });
 
     function previewSelectedImage(input) {
@@ -1020,18 +1057,6 @@ $nowStr = date('Y-m-d H:i:s');
                 badgeEl.innerHTML = '🟢 Active';
             }
         }
-    }
-
-    function confirmDeletePoster(id) {
-        ANRFModal.confirm({
-            title: 'Delete Poster?',
-            message: 'Are you sure you want to remove this homepage banner? This action cannot be undone.',
-            confirmText: 'Delete',
-            onConfirm: function() {
-                document.getElementById('delete_id_input').value = id;
-                document.getElementById('deletePostForm').submit();
-            }
-        });
     }
 
     function viewBanner(b) {

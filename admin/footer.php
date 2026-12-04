@@ -11,6 +11,19 @@ if (basename($_SERVER['PHP_SELF']) === basename(__FILE__)) {
  * Usage: <?php include 'footer.php'; ?>
  */
 include_once __DIR__ . '/includes/confirm_modal.php';
+$__pagesModuleFiles = [
+    'gallery_albums_management.php',
+    'gallery.php',
+    'event_calendar.php',
+    'banner_management.php',
+    'announcements_management.php',
+    'team_management.php',
+    'manage_admins.php'
+];
+$__isPagesModule = in_array(basename($_SERVER['PHP_SELF']), $__pagesModuleFiles, true);
+if ($__isPagesModule && file_exists(__DIR__ . '/includes/delete_modal.php')) {
+    include_once __DIR__ . '/includes/delete_modal.php';
+}
 ?>
 <div class="footer">
     <div class="copyright">
@@ -18,5 +31,8 @@ include_once __DIR__ . '/includes/confirm_modal.php';
     </div>
 </div>
 <script src="assets/js/confirm-modal.js?v=<?= filemtime(__DIR__ . '/assets/js/confirm-modal.js') ?>"></script>
+<?php if ($__isPagesModule && file_exists(__DIR__ . '/js/pages.js')): ?>
+<script src="js/pages.js?v=<?= filemtime(__DIR__ . '/js/pages.js') ?>"></script>
+<?php endif; ?>
 </body>
 </html>

@@ -2,6 +2,9 @@
 require_once 'auth_check.php';
 require_once 'role_access.php';
 require_once 'includes/csrf.php';
+require_once 'includes/flash.php';
+require_once 'includes/list_toolbar.php';
+require_once 'includes/empty_state.php';
 
 // Auth Guard: Only Super Admin can access team management
 if (!isSuperAdmin()) {
@@ -12,8 +15,24 @@ if (!isSuperAdmin()) {
 require_once 'config/db.php';
 ensureCsrfToken();
 
-$success = false;
 $error   = '';
+$reopenModal = false;
+$formValues = [
+    'edit_id' => '',
+    'full_name' => '',
+    'designation' => '',
+    'department' => '',
+    'university' => 'University of Hyderabad',
+    'email' => '',
+    'phone' => '',
+    'biography' => '',
+    'linkedin' => '',
+    'google_scholar' => '',
+    'orcid' => '',
+    'research_area' => '',
+    'display_order' => 10,
+    'status' => 'Active',
+];
 
 // Helper to check optional approval_status column without altering schema at runtime
 $hasTeamApprovalCol = false;
@@ -32,8 +51,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
         if (!$deleteId || $deleteId <= 0) {
             $error = 'Invalid team member selected for deletion.';
         } else {
-            // Fetch image path first to delete the file after DB delete succeeds
-            $stmt = $pdo->prepare("SELECT profile_image FROM `team` WHERE id = :id");
+            $stmt = $pdo->prepare("SELECT full_name, profile_image FROM `team` WHERE id = :id");
             $stmt->execute([':id' => $deleteId]);
             $row = $stmt->fetch();
 
@@ -43,7 +61,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
             if ($row && !empty($row['profile_image']) && file_exists('../' . $row['profile_image'])) {
                 @unlink('../' . $row['profile_image']);
             }
-            adminRedirect(['success_msg' => 'deleted']);
+            $deletedName = $row['full_name'] ?? ('Member #' . $deleteId);
+            setFlash('success', "Team member \"{$deletedName}\" deleted.");
+            adminRedirect();
         }
     } catch (PDOException $e) {
         $error = logAndFriendlyDbError($e, 'team_delete', 'Failed to delete the team member. Please try again.');
@@ -52,37 +72,49 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
     }
 }
 
-// 2. SHOW QUICK SUCCESS MESSAGES POST-REDIRECT
-if (isset($_GET['success_msg'])) {
-    $success = true;
-}
-
 // 3. HANDLE FORM SUBMISSIONS (ADD OR UPDATE)
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !== 'delete') {
     $newUploadedPath = null;
+    $formValues = [
+        'edit_id' => trim($_POST['edit_id'] ?? ''),
+        'full_name' => trim($_POST['full_name'] ?? ''),
+        'designation' => trim($_POST['designation'] ?? ''),
+        'department' => trim($_POST['department'] ?? ''),
+        'university' => trim($_POST['university'] ?? ''),
+        'email' => trim($_POST['email'] ?? ''),
+        'phone' => trim($_POST['phone'] ?? ''),
+        'biography' => trim($_POST['biography'] ?? ''),
+        'linkedin' => trim($_POST['linkedin'] ?? ''),
+        'google_scholar' => trim($_POST['google_scholar'] ?? ''),
+        'orcid' => trim($_POST['orcid'] ?? ''),
+        'research_area' => trim($_POST['research_area'] ?? ''),
+        'display_order' => isset($_POST['display_order']) ? max(1, (int)$_POST['display_order']) : 10,
+        'status' => $_POST['status'] ?? 'Inactive',
+    ];
     try {
         requireCsrfPost();
-        $full_name      = trim($_POST['full_name'] ?? '');
-        $designation    = trim($_POST['designation'] ?? '');
-        $department     = trim($_POST['department'] ?? '');
-        $university     = trim($_POST['university'] ?? '');
-        $email          = trim($_POST['email'] ?? '');
-        $phone          = trim($_POST['phone'] ?? '');
-        $biography      = trim($_POST['biography'] ?? '');
-        $linkedin       = trim($_POST['linkedin'] ?? '');
-        $google_scholar = trim($_POST['google_scholar'] ?? '');
-        $orcid          = trim($_POST['orcid'] ?? '');
-        $research_area  = trim($_POST['research_area'] ?? '');
-        $display_order  = isset($_POST['display_order']) ? max(1, (int)$_POST['display_order']) : 10;
-        $rawStatus      = $_POST['status'] ?? 'Inactive';
+        $full_name      = $formValues['full_name'];
+        $designation    = $formValues['designation'];
+        $department     = $formValues['department'];
+        $university     = $formValues['university'];
+        $email          = $formValues['email'];
+        $phone          = $formValues['phone'];
+        $biography      = $formValues['biography'];
+        $linkedin       = $formValues['linkedin'];
+        $google_scholar = $formValues['google_scholar'];
+        $orcid          = $formValues['orcid'];
+        $research_area  = $formValues['research_area'];
+        $display_order  = $formValues['display_order'];
+        $rawStatus      = $formValues['status'];
         if (!in_array($rawStatus, ['Active', 'Inactive'], true)) {
             throw new RuntimeException('Invalid status value.');
         }
         $status         = $rawStatus;
-        $edit_id        = !empty($_POST['edit_id']) ? (int)$_POST['edit_id'] : null;
+        $edit_id        = !empty($formValues['edit_id']) ? (int)$formValues['edit_id'] : null;
 
         if ($full_name === '' || $designation === '') {
             $error = 'Full Name and Designation are required.';
+            $reopenModal = true;
         } else {
             $uploadDir = '../uploads/team/';
             if (!is_dir($uploadDir)) {
@@ -166,9 +198,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !=
 
                 if (!$is_super) {
                     submitKpiApprovalRequest($pdo, 'Team Management', 'team', $prefix ?? 'uoh', $edit_id, 'UPDATE', $params);
-                    adminRedirect(['success_msg' => 'submitted']);
+                    setFlash('info', "Changes to \"{$full_name}\" submitted for Hub approval.");
+                    adminRedirect();
                 } else {
-                    adminRedirect(['success_msg' => 'updated']);
+                    setFlash('success', "Team member \"{$full_name}\" updated.");
+                    adminRedirect();
                 }
             } else {
                 $cols = "full_name, designation, department, university, profile_image, biography, email, phone, linkedin, google_scholar, orcid, research_area, display_order, status";
@@ -200,18 +234,22 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !=
 
                 if (!$is_super) {
                     submitKpiApprovalRequest($pdo, 'Team Management', 'team', $prefix ?? 'uoh', $new_id, 'CREATE', $params);
-                    adminRedirect(['success_msg' => 'submitted']);
+                    setFlash('info', "Team member \"{$full_name}\" submitted for Hub approval.");
+                    adminRedirect();
                 } else {
-                    adminRedirect(['success_msg' => 'added']);
+                    setFlash('success', "Team member \"{$full_name}\" added.");
+                    adminRedirect();
                 }
             }
         }
     } catch (PDOException $e) {
         if ($newUploadedPath && file_exists($newUploadedPath)) @unlink($newUploadedPath);
         $error = logAndFriendlyDbError($e, 'team_save', 'Could not save the team member. Please try again.');
+        $reopenModal = true;
     } catch (RuntimeException $e) {
         if ($newUploadedPath && file_exists($newUploadedPath)) @unlink($newUploadedPath);
         $error = $e->getMessage();
+        $reopenModal = true;
     }
 }
 
@@ -219,6 +257,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !=
 $search = trim($_GET['search'] ?? '');
 $filter_uni = trim($_GET['university'] ?? '');
 $filter_status = trim($_GET['status'] ?? '');
+$isFiltered = ($search !== '' || $filter_uni !== '' || $filter_status !== '');
 
 $where_clauses = [];
 $params = [];
@@ -244,18 +283,22 @@ if (!empty($where_clauses)) {
 }
 
 // Pagination setup
-$limit = 10;
-$page = isset($_GET['page']) ? (int)$_GET['page'] : 1;
-if ($page < 1) $page = 1;
-$offset = ($page - 1) * $limit;
+$pg = getPaginationState(10);
+$limit = $pg['per_page'];
+$page = $pg['page'];
+$offset = $pg['offset'];
 
 try {
     // Total count query
     $count_sql = "SELECT COUNT(*) FROM `team` $where_sql";
     $stmt = $pdo->prepare($count_sql);
     $stmt->execute($params);
-    $total_records = $stmt->fetchColumn();
-    $total_pages = ceil($total_records / $limit);
+    $total_records = (int)$stmt->fetchColumn();
+    $total_pages = max(1, (int)ceil($total_records / $limit));
+    if ($page > $total_pages) {
+        $page = $total_pages;
+        $offset = ($page - 1) * $limit;
+    }
 
     // Main records query (sorted by display order ASC, then full name ASC)
     $select_sql = "SELECT * FROM `team` $where_sql ORDER BY display_order ASC, full_name ASC LIMIT :limit OFFSET :offset";
@@ -292,120 +335,9 @@ include 'loader.php';
 
 <link rel="stylesheet" href="vendor/bootstrap-select/css/bootstrap-select.min.css">
 <style>
-    /* Styling matched to existing Admin Dashboard system */
-    .btn-success {
-        background-color: #059669 !important;
-        border-color: #059669 !important;
-    }
-    .btn-success:hover {
-        background-color: #047857 !important;
-        border-color: #047857 !important;
-    }
-    .registry-card {
-        border-radius: 12px !important;
-        border: none !important;
-        box-shadow: 0 10px 30px rgba(0,0,0,0.03) !important;
-        overflow: hidden;
-        margin-bottom: 30px;
-    }
-    .table-responsive {
-        border-radius: 0 0 12px 12px;
-        overflow: hidden;
-    }
-    .table-theme-sapphire thead th {
-        background: #024283 !important;
-        color: #ffffff !important;
-        font-weight: 700;
-        text-transform: uppercase;
-        font-size: 12px;
-        letter-spacing: 0.05em;
-        border: none !important;
-        padding: 16px 20px !important;
-    }
-    .table-theme-sapphire tbody td {
-        padding: 16px 20px !important;
-        vertical-align: middle;
-        border-bottom: 1px solid #f1f5f9 !important;
-        color: #334155;
-        font-size: 13px;
-    }
-    .badge-status-pill {
-        font-size: 11px;
-        font-weight: 700;
-        padding: 6px 12px;
-        border-radius: 50px;
-        text-transform: uppercase;
-    }
-    .badge-status-active {
-        background-color: #d1fae5 !important;
-        color: #065f46 !important;
-    }
-    .badge-status-inactive {
-        background-color: #f1f5f9 !important;
-        color: #64748b !important;
-    }
-    .pagination-theme-sapphire .page-item.active .page-link {
-        background-color: #bc2121 !important;
-        border-color: #bc2121 !important;
-        color: #ffffff !important;
-    }
-    .pagination-theme-sapphire .page-link {
-        color: #bc2121;
-    }
-    /* Unified KPI widgets style */
-    .kpi-widget-card {
-        border-radius: 20px !important;
-        padding: 20px 24px;
-        color: #ffffff;
-        border: none;
-        box-shadow: 0 4px 15px rgba(0,0,0,0.03);
-    }
-    .kpi-card-body {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        text-align: center;
-        width: 100%;
-    }
-    .kpi-icon-circle {
-        width: 44px;
-        height: 44px;
-        background-color: rgba(255, 255, 255, 0.25);
-        border-radius: 50%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        margin-bottom: 12px;
-    }
-    .kpi-icon-circle i {
-        font-size: 18px;
-        color: #ffffff !important;
-    }
-    .kpi-title-text {
-        font-size: 13px;
-        font-weight: 500;
-        opacity: 0.95;
-        margin-bottom: 6px;
-    }
-    .kpi-metric-row {
-        display: flex;
-        align-items: baseline;
-        justify-content: center;
-        gap: 6px;
-    }
-    .kpi-metric-value {
-        font-size: 28px;
-        font-weight: 700;
-        line-height: 1;
-    }
-    .kpi-subtext {
-        font-size: 11px;
-        opacity: 0.8;
-        font-weight: 400;
-    }
-    .view-team .filter-container-block {
-        display: none !important;
-    }
+    .pages-stat-card.purple { background: #6d28d9; }
+    .pages-stat-card.green { background: #047857; }
+    .pages-stat-card.slate { background: #475569; }
 </style>
 
 <div id="main-wrapper" class="view-team">
@@ -414,211 +346,150 @@ include 'loader.php';
 
             <?php include 'institute_banner.php'; ?>
 
-            <div class="page-titles">
-                <ol class="breadcrumb">
-                    <li class="breadcrumb-item"><a href="#">Hub Admin Control</a></li>
-                    <li class="breadcrumb-item active">Team Management</li>
-                </ol>
-            </div>
-
-            <?php if ($success): ?>
-            <div class="alert alert-success alert-dismissible fade show" role="alert">
-                <i class="fa fa-check-circle me-2"></i>
-                <strong>Success!</strong> Team list updated cleanly.
-                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-            </div>
-            <?php endif; ?>
-
-            <?php if ($error !== ''): ?>
-            <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                <i class="fa fa-exclamation-circle me-2"></i>
-                <strong>Error:</strong> <?= htmlspecialchars($error) ?>
-                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-            </div>
-            <?php endif; ?>
+            <?php
+            renderPagesHeader(
+                'Team Members',
+                'Manage faculty investigators, coordinators, staff, and scholars displayed on the public Team page.'
+            );
+            renderFlashMessages($error);
+            ?>
 
             <!-- KPI Row -->
             <div class="row mb-4">
                 <div class="col-xl-4 col-sm-6 mb-3">
-                    <div class="card kpi-widget-card">
-                        <div class="kpi-card-body">
-                            <div class="kpi-icon-circle"><i class="fa-solid fa-users"></i></div>
-                            <span class="kpi-title-text">Total Team Members</span>
-                            <div class="kpi-metric-row">
-                                <span class="kpi-metric-value"><?= $total_members ?></span>
-                                <span class="kpi-subtext">tracked</span>
-                            </div>
-                        </div>
+                    <div class="card pages-stat-card purple text-center">
+                        <div class="small opacity-90 mb-1"><i class="fa-solid fa-users me-1"></i> Total Team Members</div>
+                        <div class="fs-2 fw-bold"><?= (int)$total_members ?></div>
                     </div>
                 </div>
                 <div class="col-xl-4 col-sm-6 mb-3">
-                    <div class="card kpi-widget-card">
-                        <div class="kpi-card-body">
-                            <div class="kpi-icon-circle"><i class="fa-solid fa-user-check"></i></div>
-                            <span class="kpi-title-text">Active Members</span>
-                            <div class="kpi-metric-row">
-                                <span class="kpi-metric-value"><?= $active_count ?></span>
-                                <span class="kpi-subtext">publicly visible</span>
-                            </div>
-                        </div>
+                    <div class="card pages-stat-card green text-center">
+                        <div class="small opacity-90 mb-1"><i class="fa-solid fa-user-check me-1"></i> Active (Public)</div>
+                        <div class="fs-2 fw-bold"><?= (int)$active_count ?></div>
                     </div>
                 </div>
                 <div class="col-xl-4 col-sm-6 mb-3">
-                    <div class="card kpi-widget-card">
-                        <div class="kpi-card-body">
-                            <div class="kpi-icon-circle"><i class="fa-solid fa-user-slash"></i></div>
-                            <span class="kpi-title-text">Inactive Members</span>
-                            <div class="kpi-metric-row">
-                                <span class="kpi-metric-value"><?= $inactive_count ?></span>
-                                <span class="kpi-subtext">hidden draft</span>
-                            </div>
-                        </div>
+                    <div class="card pages-stat-card slate text-center">
+                        <div class="small opacity-90 mb-1"><i class="fa-solid fa-user-slash me-1"></i> Inactive (Hidden)</div>
+                        <div class="fs-2 fw-bold"><?= (int)$inactive_count ?></div>
                     </div>
                 </div>
             </div>
 
             <!-- List Grid Registry -->
-            <div class="col-lg-12 px-0">
-                <div class="card registry-card">
-                    <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2 py-2 bg-white border-0">
-                        <h4 class="card-title mb-0" style="color: #024283; font-weight: 700; font-size: 15px;">
-                            <i class="fa-solid fa-id-card me-2"></i>TEAM DIRECTORY MEMBERS
-                        </h4>
-                        <button type="button" class="btn btn-success btn-sm text-white px-3" data-bs-toggle="modal" data-bs-target="#memberModal" id="addNewBtn" style="background-color: var(--bs-btn-bg, #00c853) !important; border-color: var(--bs-btn-bg, #00c853) !important; color: #ffffff !important; border-radius: 4px; font-weight: 600;">
-                            <i class="fa fa-plus me-1"></i> Add Team Member
-                        </button>
-                    </div>
+            <div class="card pages-card">
+                <?php
+                $uniOptions = ['' => 'All Universities'];
+                foreach ($adminPrefixFullNames as $pKey => $uName) {
+                    if ($pKey === 'all') continue;
+                    $uniOptions[$uName] = $uName;
+                }
+                $addTeamBtn = '<button type="button" class="btn btn-sm btn-pages-primary" data-bs-toggle="modal" data-bs-target="#memberModal" id="addNewBtn"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add Team Member</button>';
+                renderListToolbar([
+                    'action' => 'team_management.php',
+                    'search' => $search,
+                    'search_placeholder' => 'Search name, designation, department...',
+                    'filters' => [
+                        [
+                            'name' => 'university',
+                            'label' => 'University',
+                            'value' => $filter_uni,
+                            'options' => $uniOptions,
+                        ],
+                        [
+                            'name' => 'status',
+                            'label' => 'Status',
+                            'value' => $filter_status,
+                            'options' => ['' => 'All Statuses', 'Active' => 'Active', 'Inactive' => 'Inactive'],
+                        ],
+                    ],
+                    'per_page' => $limit,
+                    'add_button_html' => $addTeamBtn,
+                    'clear_url' => buildNavUrl('team_management.php'),
+                ]);
+                ?>
 
-                    <!-- Search Filter Block -->
-                    <?php 
-                    $current_page = basename($_SERVER['PHP_SELF']);
-                    if ($current_page !== 'team_management.php' && $current_page !== 'event_calendar.php'): 
-                    ?>
-                    <div class="p-3 border-bottom bg-light filter-container-block">
-                        <form method="GET" action="team_management.php" class="row g-2">
-                            <div class="col-md-4">
-                                <input type="text" name="search" class="form-control form-control-sm" placeholder="Search by name, designation, department..." value="<?= htmlspecialchars($search) ?>">
-                            </div>
-                            <div class="col-md-3">
-                                <select name="university" class="form-select form-select-sm">
-                                    <option value="">All Universities</option>
-                                    <option value="University of Hyderabad" <?= ($filter_uni === 'University of Hyderabad') ? 'selected' : '' ?>>University of Hyderabad</option>
-                                    <?php foreach ($adminPrefixFullNames as $name): ?>
-                                        <option value="<?= htmlspecialchars($name) ?>" <?= ($filter_uni === $name) ? 'selected' : '' ?>><?= htmlspecialchars($name) ?></option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                            <div class="col-md-2">
-                                <select name="status" class="form-select form-select-sm">
-                                    <option value="">All Statuses</option>
-                                    <option value="Active" <?= ($filter_status === 'Active') ? 'selected' : '' ?>>Active</option>
-                                    <option value="Inactive" <?= ($filter_status === 'Inactive') ? 'selected' : '' ?>>Inactive</option>
-                                </select>
-                            </div>
-                            <div class="col-md-3 d-flex gap-2">
-                                <button type="submit" class="btn btn-primary btn-sm px-3 flex-fill">Apply Filters</button>
-                                <a href="team_management.php" class="btn btn-secondary btn-sm px-3 flex-fill">Clear</a>
-                            </div>
-                        </form>
-                    </div>
-                    <?php endif; ?>
-
+                <?php if (empty($records)): ?>
+                    <?php renderEmptyState(
+                        'fa-solid fa-users',
+                        'No team members added yet',
+                        'Add principal investigators, coordinators, and researchers to showcase the ANRF-PAIR team publicly.',
+                        $addTeamBtn,
+                        $isFiltered,
+                        buildNavUrl('team_management.php')
+                    ); ?>
+                <?php else: ?>
                     <!-- Data Table -->
                     <div class="table-responsive">
-                        <table class="table table-hover table-responsive-md table-theme-sapphire mb-0">
+                        <table class="table pages-table pages-table-mobile align-middle">
                             <thead>
                                 <tr>
-                                    <th>S.No</th>
-                                    <th>Profile Photo</th>
+                                    <th style="width: 55px;">S.No</th>
+                                    <th>Photo</th>
                                     <th>Full Name</th>
-                                    <th>Designation & Org</th>
+                                    <th>Designation &amp; Org</th>
                                     <th>Department</th>
                                     <th>Order</th>
                                     <th>Status</th>
-                                    <th class="text-end">Actions</th>
+                                    <th style="width: 130px; text-align: right;">Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                <?php if (empty($records)): ?>
-                                <tr>
-                                    <td colspan="8" class="text-center py-4 text-muted">No team members found matching the search criteria.</td>
-                                </tr>
-                                <?php else: ?>
-                                <?php 
+                                <?php
                                 $sno = $offset + 1;
-                                foreach ($records as $row): 
+                                foreach ($records as $row):
                                     $photo = !empty($row['profile_image']) && file_exists('../' . $row['profile_image']) ? '../' . $row['profile_image'] : 'images/profile/pic1.jpg';
+                                    $isActiveRow = ($row['status'] ?? 'Active') === 'Active';
                                 ?>
                                 <tr>
-                                    <td><strong><?= $sno++ ?></strong></td>
-                                    <td>
-                                        <img src="<?= htmlspecialchars($photo) ?>" alt="Avatar" style="width:45px; height:45px; object-fit:cover; border-radius:50%; border:2px solid #ddd;">
+                                    <td data-label="S.No"><span class="pages-index-badge"><?= $sno++ ?></span></td>
+                                    <td data-label="Photo">
+                                        <img src="<?= htmlspecialchars($photo) ?>" alt="<?= htmlspecialchars($row['full_name']) ?>" style="width:42px; height:42px; object-fit:cover; border-radius:50%; border:2px solid #e2e8f0;">
                                     </td>
-                                    <td>
-                                        <span class="text-dark font-w600 d-block"><?= htmlspecialchars($row['full_name']) ?></span>
-                                        <small class="text-muted"><?= htmlspecialchars($row['email']) ?></small>
+                                    <td data-label="Full Name">
+                                        <strong class="text-dark d-block"><?= htmlspecialchars($row['full_name']) ?></strong>
+                                        <?php if (!empty($row['email'])): ?><small class="text-muted"><?= htmlspecialchars($row['email']) ?></small><?php endif; ?>
                                     </td>
-                                    <td>
-                                        <span class="d-block font-w500 text-dark"><?= htmlspecialchars($row['designation']) ?></span>
+                                    <td data-label="Designation">
+                                        <span class="d-block fw-semibold text-dark"><?= htmlspecialchars($row['designation']) ?></span>
                                         <small class="text-muted"><?= htmlspecialchars($row['university']) ?></small>
                                     </td>
-                                    <td><?= htmlspecialchars($row['department'] ?: '—') ?></td>
-                                    <td><span class="badge light bg-primary text-white">Order: <?= $row['display_order'] ?></span></td>
-                                    <td>
-                                        <span class="badge badge-status-pill badge-status-<?= strtolower($row['status']) ?>">
-                                            <?= $row['status'] ?>
+                                    <td data-label="Department"><?= htmlspecialchars($row['department'] ?: '—') ?></td>
+                                    <td data-label="Order"><span class="badge bg-light text-dark border">Order: <?= (int)$row['display_order'] ?></span></td>
+                                    <td data-label="Status">
+                                        <span class="badge <?= $isActiveRow ? 'badge-aa-active' : 'badge-aa-inactive' ?>">
+                                            <?= htmlspecialchars($row['status']) ?>
                                         </span>
                                     </td>
-                                    <td class="text-end">
-                                        <div class="d-flex justify-content-end gap-1">
-                                            <button type="button" class="btn btn-info btn-xs" onclick='viewMember(<?= json_encode($row) ?>)'>
-                                                <i class="fa fa-eye"></i> View
+                                    <td data-label="Actions" class="text-end">
+                                        <div class="pages-row-actions">
+                                            <button type="button" class="btn btn-action-icon btn-action-view"
+                                                    onclick='viewMember(<?= htmlspecialchars(json_encode($row), ENT_QUOTES, "UTF-8") ?>)'
+                                                    data-bs-toggle="tooltip" title="View member" aria-label="View <?= htmlspecialchars($row['full_name']) ?>">
+                                                <i class="fa-solid fa-eye" aria-hidden="true"></i>
                                             </button>
-                                            <button type="button" class="btn btn-warning btn-xs" 
+                                            <button type="button" class="btn btn-action-icon btn-action-edit"
                                                     data-bs-toggle="modal" data-bs-target="#memberModal"
-                                                    onclick='editMember(<?= json_encode($row) ?>)'>
-                                                <i class="fa fa-pencil"></i> Edit
+                                                    onclick='editMember(<?= htmlspecialchars(json_encode($row), ENT_QUOTES, "UTF-8") ?>)'
+                                                    title="Edit member" aria-label="Edit <?= htmlspecialchars($row['full_name']) ?>">
+                                                <i class="fa-solid fa-pencil" aria-hidden="true"></i>
                                             </button>
-                                            <button type="button" class="btn btn-danger btn-xs"
-                                                    onclick="confirmDelete(<?= (int)$row['id'] ?>, <?= htmlspecialchars(json_encode($row['full_name'] ?? 'this member'), ENT_QUOTES, 'UTF-8') ?>)">
-                                                <i class="fa fa-trash"></i> Delete
+                                            <button type="button" class="btn btn-action-icon btn-action-delete js-pages-delete"
+                                                    data-id="<?= (int)$row['id'] ?>"
+                                                    data-item-name="<?= htmlspecialchars($row['full_name'] ?: 'this member') ?>"
+                                                    data-form-action="<?= htmlspecialchars(buildNavUrl('team_management.php')) ?>"
+                                                    data-bs-toggle="tooltip" title="Delete member" aria-label="Delete <?= htmlspecialchars($row['full_name']) ?>">
+                                                <i class="fa-solid fa-trash" aria-hidden="true"></i>
                                             </button>
                                         </div>
                                     </td>
                                 </tr>
                                 <?php endforeach; ?>
-                                <?php endif; ?>
                             </tbody>
                         </table>
                     </div>
-
-                    <!-- Pagination -->
-                    <?php if ($total_pages > 1): ?>
-                    <div class="card-footer bg-white border-0 py-3">
-                        <nav class="d-flex justify-content-between align-items-center">
-                            <span class="text-muted font-w500" style="font-size: 13px;">Showing Page <?= $page ?> of <?= $total_pages ?></span>
-                            <ul class="pagination pagination-gutter pagination-theme-sapphire mb-0">
-                                <li class="page-item <?= ($page <= 1) ? 'disabled' : '' ?>">
-                                    <a class="page-link" href="?page=<?= $page - 1 ?>&search=<?= urlencode($search) ?>&university=<?= urlencode($filter_uni) ?>&status=<?= urlencode($filter_status) ?>">
-                                        <i class="fa fa-chevron-left"></i>
-                                    </a>
-                                </li>
-                                <?php for ($i = 1; $i <= $total_pages; $i++): ?>
-                                <li class="page-item <?= ($page == $i) ? 'active' : '' ?>">
-                                    <a class="page-link" href="?page=<?= $i ?>&search=<?= urlencode($search) ?>&university=<?= urlencode($filter_uni) ?>&status=<?= urlencode($filter_status) ?>"><?= $i ?></a>
-                                </li>
-                                <?php endfor; ?>
-                                <li class="page-item <?= ($page >= $total_pages) ? 'disabled' : '' ?>">
-                                    <a class="page-link" href="?page=<?= $page + 1 ?>&search=<?= urlencode($search) ?>&university=<?= urlencode($filter_uni) ?>&status=<?= urlencode($filter_status) ?>">
-                                        <i class="fa fa-chevron-right"></i>
-                                    </a>
-                                </li>
-                            </ul>
-                        </nav>
-                    </div>
-                    <?php endif; ?>
-
-                </div>
+                    <?php renderPaginationBar($page, $total_pages, $total_records, $limit, ['search' => $search, 'university' => $filter_uni, 'status' => $filter_status], 'team members'); ?>
+                <?php endif; ?>
             </div>
 
         </div>
@@ -633,80 +504,79 @@ include 'loader.php';
                 <h5 class="modal-title" id="memberModalLabel">Member Registration Form</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <form method="POST" id="modalForm" action="<?= buildNavUrl('team_management.php') ?>" enctype="multipart/form-data">
-                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
+            <form method="POST" id="modalForm" action="<?= htmlspecialchars(buildNavUrl('team_management.php')) ?>" enctype="multipart/form-data" data-pages-validate="true" novalidate>
+                <?= csrfHiddenInput() ?>
                 <div class="modal-body">
-                    <input type="hidden" name="edit_id" id="modal_edit_id">
+                    <input type="hidden" name="edit_id" id="modal_edit_id" value="<?= htmlspecialchars($formValues['edit_id']) ?>">
                     
                     <div class="row">
                         <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">Full Name <span class="text-danger">*</span></label>
-                            <input type="text" name="full_name" id="modal_full_name" class="form-control" required placeholder="Enter full name">
+                            <label for="modal_full_name" class="form-label text-dark fw-semibold">Full Name <span class="text-danger">*</span></label>
+                            <input type="text" name="full_name" id="modal_full_name" class="form-control" required value="<?= htmlspecialchars($formValues['full_name']) ?>" placeholder="Enter full name">
                         </div>
 
                         <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">Designation <span class="text-danger">*</span></label>
-                            <input type="text" name="designation" id="modal_designation" class="form-control" required placeholder="e.g. Principal Investigator, Assistant Professor">
+                            <label for="modal_designation" class="form-label text-dark fw-semibold">Designation <span class="text-danger">*</span></label>
+                            <input type="text" name="designation" id="modal_designation" class="form-control" required value="<?= htmlspecialchars($formValues['designation']) ?>" placeholder="e.g. Principal Investigator, Assistant Professor">
                         </div>
 
                         <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">Department / Center</label>
-                            <input type="text" name="department" id="modal_department" class="form-control" placeholder="e.g. School of Computer Sciences">
+                            <label for="modal_department" class="form-label text-dark fw-semibold">Department / Center</label>
+                            <input type="text" name="department" id="modal_department" class="form-control" value="<?= htmlspecialchars($formValues['department']) ?>" placeholder="e.g. School of Computer Sciences">
                         </div>
 
                         <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">University / Organisation</label>
+                            <label for="modal_university" class="form-label text-dark fw-semibold">University / Organisation</label>
                             <select name="university" id="modal_university" class="form-select">
-                                <option value="University of Hyderabad">University of Hyderabad</option>
-                                <?php foreach ($adminPrefixFullNames as $name): ?>
-                                    <option value="<?= htmlspecialchars($name) ?>"><?= htmlspecialchars($name) ?></option>
+                                <?php foreach ($adminPrefixFullNames as $pKey => $name): if ($pKey === 'all') continue; ?>
+                                    <option value="<?= htmlspecialchars($name) ?>" <?= ($formValues['university'] === $name) ? 'selected' : '' ?>><?= htmlspecialchars($name) ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
 
                         <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">Email Address (Optional)</label>
-                            <input type="email" name="email" id="modal_email" class="form-control" placeholder="e.g. member@university.edu">
+                            <label for="modal_email" class="form-label text-dark fw-semibold">Email Address (Optional)</label>
+                            <input type="email" name="email" id="modal_email" class="form-control" value="<?= htmlspecialchars($formValues['email']) ?>" placeholder="e.g. member@university.edu">
                         </div>
 
                         <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">Phone / Contact (Optional)</label>
-                            <input type="text" name="phone" id="modal_phone" class="form-control" placeholder="e.g. +91 9876543210">
+                            <label for="modal_phone" class="form-label text-dark fw-semibold">Phone / Contact (Optional)</label>
+                            <input type="text" name="phone" id="modal_phone" class="form-control" value="<?= htmlspecialchars($formValues['phone']) ?>" placeholder="e.g. +91 9876543210">
                         </div>
 
                         <div class="col-md-12 mb-3">
-                            <label class="form-label text-dark font-w600">Biography / Research Summary (Optional)</label>
-                            <textarea name="biography" id="modal_biography" class="form-control" rows="3" placeholder="Brief biography or details about project activities..."></textarea>
+                            <label for="modal_biography" class="form-label text-dark fw-semibold">Biography / Research Summary (Optional)</label>
+                            <textarea name="biography" id="modal_biography" class="form-control" rows="3" placeholder="Brief biography or details about project activities..."><?= htmlspecialchars($formValues['biography']) ?></textarea>
                         </div>
 
                         <div class="col-md-4 mb-3">
-                            <label class="form-label text-dark font-w600">LinkedIn Profile Link</label>
-                            <input type="url" name="linkedin" id="modal_linkedin" class="form-control" placeholder="https://linkedin.com/in/... ">
+                            <label for="modal_linkedin" class="form-label text-dark fw-semibold">LinkedIn Profile Link</label>
+                            <input type="url" name="linkedin" id="modal_linkedin" class="form-control" value="<?= htmlspecialchars($formValues['linkedin']) ?>" placeholder="https://linkedin.com/in/...">
                         </div>
 
                         <div class="col-md-4 mb-3">
-                            <label class="form-label text-dark font-w600">Google Scholar Profile Link</label>
-                            <input type="url" name="google_scholar" id="modal_google_scholar" class="form-control" placeholder="https://scholar.google.com/... ">
+                            <label for="modal_google_scholar" class="form-label text-dark fw-semibold">Google Scholar Profile Link</label>
+                            <input type="url" name="google_scholar" id="modal_google_scholar" class="form-control" value="<?= htmlspecialchars($formValues['google_scholar']) ?>" placeholder="https://scholar.google.com/...">
                         </div>
 
                         <div class="col-md-4 mb-3">
-                            <label class="form-label text-dark font-w600">ORCID ID Link / Code</label>
-                            <input type="text" name="orcid" id="modal_orcid" class="form-control" placeholder="e.g. 0000-0002-1825-0097">
+                            <label for="modal_orcid" class="form-label text-dark fw-semibold">ORCID ID Link / Code</label>
+                            <input type="text" name="orcid" id="modal_orcid" class="form-control" value="<?= htmlspecialchars($formValues['orcid']) ?>" placeholder="e.g. 0000-0002-1825-0097">
                         </div>
 
                         <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">Primary Research Area</label>
-                            <input type="text" name="research_area" id="modal_research_area" class="form-control" placeholder="e.g. Artificial Intelligence, Protein Crystallography">
+                            <label for="modal_research_area" class="form-label text-dark fw-semibold">Primary Research Area</label>
+                            <input type="text" name="research_area" id="modal_research_area" class="form-control" value="<?= htmlspecialchars($formValues['research_area']) ?>" placeholder="e.g. Artificial Intelligence, Protein Crystallography">
                         </div>
 
                         <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">Display Sorting Order <span class="text-danger">*</span></label>
-                            <input type="number" name="display_order" id="modal_display_order" class="form-control" required value="10" min="1">
+                            <label for="modal_display_order" class="form-label text-dark fw-semibold">Display Sorting Order <span class="text-danger">*</span></label>
+                            <input type="number" name="display_order" id="modal_display_order" class="form-control" required value="<?= (int)$formValues['display_order'] ?>" min="1">
                             <div class="form-text">Lower numbers appear first on the page (e.g. 1=Director, 5=PI, 20=Student).</div>
                         </div>
 
                         <div class="col-md-6 mb-3">
-                            <label class="form-label text-dark font-w600">Profile Photo Upload</label>
+                            <label for="modal_profile_image" class="form-label text-dark fw-semibold">Profile Photo Upload</label>
                             <input type="file" name="profile_image" id="modal_profile_image" class="form-control" accept="image/*">
                             <div class="form-text">Optional. Max 5MB (JPG, PNG, WEBP). Overwrites previous image.</div>
                         </div>
@@ -714,44 +584,19 @@ include 'loader.php';
                         <div class="col-md-6 mb-3 d-flex align-items-center">
                             <div class="form-check form-switch mt-4">
                                 <input type="hidden" name="status" value="Inactive">
-                                <input class="form-check-input" type="checkbox" name="status" value="Active" id="modal_status" checked>
-                                <label class="form-check-label text-dark font-w600" for="modal_status">Active Status (Visible to public)</label>
+                                <input class="form-check-input" type="checkbox" name="status" value="Active" id="modal_status" <?= ($formValues['status'] === 'Active') ? 'checked' : '' ?>>
+                                <label class="form-check-label text-dark fw-semibold" for="modal_status">Active Status (Visible to public)</label>
                             </div>
                         </div>
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-danger light" data-bs-dismiss="modal">Close</button>
-                    <button type="submit" class="btn btn-success text-white" id="modalSubmitBtn">Save Member</button>
+                    <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button>
+                    <button type="submit" class="btn btn-pages-primary" id="modalSubmitBtn" data-loading-text="Saving...">Save Member</button>
                 </div>
             </form>
         </div>
     </div>
-</div>
-
-<!-- ── DELETE CONFIRMATION MODAL (POST + CSRF) ── -->
-<div class="modal fade" id="deleteConfirmationModal" tabindex="-1" aria-labelledby="deleteModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-sm">
-        <div class="modal-content">
-            <form method="POST" action="<?= htmlspecialchars(buildNavUrl('team_management.php')) ?>" id="teamDeleteForm">
-                <?= csrfHiddenInput() ?>
-                <input type="hidden" name="action" value="delete">
-                <input type="hidden" name="delete_id" id="delete_member_id" value="">
-                <div class="modal-header border-0">
-                    <h5 class="modal-title text-dark" id="deleteModalLabel">Confirm Deletion</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body py-2 text-dark" id="teamDeleteMessage">
-                    Are you sure you want to permanently delete this team member? This will remove them from the public Team list immediately.
-                </div>
-                <div class="modal-footer border-0">
-                    <button type="button" class="btn btn-sm btn-light" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-sm btn-danger text-white">Delete Member</button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
 </div>
 
 <script src="vendor/global/global.min.js"></script>
@@ -763,8 +608,6 @@ include 'loader.php';
     const modalTitle     = document.getElementById('memberModalLabel');
     const modalSubmitBtn = document.getElementById('modalSubmitBtn');
     const modalForm      = document.getElementById('modalForm');
-    const modalDeleteExecutionLink = document.getElementById('modalDeleteExecutionLink');
-    const bootstrapDeleteInstance  = new bootstrap.Modal(document.getElementById('deleteConfirmationModal'));
 
     // Prepare clean form on Add click
     document.getElementById('addNewBtn').addEventListener('click', function() {
@@ -796,14 +639,14 @@ include 'loader.php';
         document.getElementById('modal_status').checked = (row.status === 'Active');
     }
 
-    function confirmDelete(id, name) {
-        document.getElementById('delete_member_id').value = id;
-        const msgEl = document.getElementById('teamDeleteMessage');
-        if (msgEl) {
-            msgEl.textContent = `Are you sure you want to permanently delete "${name || 'this team member'}"? This will remove them from the public Team list immediately.`;
+    <?php if ($reopenModal): ?>
+    document.addEventListener('DOMContentLoaded', function() {
+        var memberModalEl = document.getElementById('memberModal');
+        if (memberModalEl && window.bootstrap && bootstrap.Modal) {
+            bootstrap.Modal.getOrCreateInstance(memberModalEl).show();
         }
-        bootstrapDeleteInstance.show();
-    }
+    });
+    <?php endif; ?>
 
     function viewMember(row) {
         openKpiRecordViewModal({

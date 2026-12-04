@@ -24,6 +24,20 @@ $__activeInstContext = getActiveInstituteContext();
 	<link href="vendor/bootstrap-select/css/bootstrap-select.min.css" rel="stylesheet">
     <link href="css/style.css" rel="stylesheet">
     <link href="assets/css/confirm-modal.css?v=<?= filemtime(__DIR__ . '/assets/css/confirm-modal.css') ?>" rel="stylesheet">
+    <?php
+    $__pagesModuleFiles = [
+        'gallery_albums_management.php',
+        'gallery.php',
+        'event_calendar.php',
+        'banner_management.php',
+        'announcements_management.php',
+        'team_management.php',
+        'manage_admins.php'
+    ];
+    if (in_array(basename($_SERVER['PHP_SELF']), $__pagesModuleFiles, true) && file_exists(__DIR__ . '/css/pages.css')):
+    ?>
+    <link href="css/pages.css?v=<?= filemtime(__DIR__ . '/css/pages.css') ?>" rel="stylesheet">
+    <?php endif; ?>
 
     <style>
         /* ═══════════════════════════════════════════════════════
@@ -88,6 +102,7 @@ $__activeInstContext = getActiveInstituteContext();
         body .edit-btn i {
             color: #1a1a1a !important;
         }
+
 
         body .btn-danger,
         body .btn-danger.btn-xs,

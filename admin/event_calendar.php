@@ -2,6 +2,9 @@
 require_once 'auth_check.php';
 require_once 'role_access.php';
 require_once 'includes/csrf.php';
+require_once 'includes/flash.php';
+require_once 'includes/list_toolbar.php';
+require_once 'includes/empty_state.php';
 
 // Auth Guard: Only Super Admin / Hub Admin can manage event calendar
 if (!isSuperAdmin()) {
@@ -20,8 +23,9 @@ ensureCsrfToken();
 require_once 'config/db.php';
 require_once '../events_helper.php';
 
-$success = false;
 $error   = '';
+$reopenModal = false;
+$formValues = [];
 
 // Always sync event statuses based on current date/time (IST)
 syncAllEventStatuses($pdo);
@@ -37,7 +41,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
             if (!$deleteId || $deleteId <= 0) {
                 $error = 'Invalid event selected for deletion.';
             } else {
-                $stmt = $pdo->prepare("SELECT image, qr_code_image FROM `events` WHERE id = :id");
+                $stmt = $pdo->prepare("SELECT title, image, qr_code_image FROM `events` WHERE id = :id");
                 $stmt->execute([':id' => $deleteId]);
                 $row = $stmt->fetch();
 
@@ -50,7 +54,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
                 if ($row && !empty($row['qr_code_image']) && file_exists('../' . $row['qr_code_image'])) {
                     @unlink('../' . $row['qr_code_image']);
                 }
-                adminRedirect(['success_msg' => 'deleted']);
+                $evTitle = $row['title'] ?? ('Event #' . $deleteId);
+                setFlash('success', "Event \"{$evTitle}\" deleted.");
+                adminRedirect();
             }
         }
     } catch (PDOException $e) {
@@ -60,15 +66,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
     }
 }
 
-// 2. SHOW QUICK SUCCESS MESSAGES POST-REDIRECT
-if (isset($_GET['success_msg'])) {
-    $success = true;
-}
-
 // 3. HANDLE FORM SUBMISSIONS (ADD OR UPDATE FROM MODALS)
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !== 'delete') {
     $newBannerPath = null;
     $newQrPath = null;
+    $formValues = $_POST;
     try {
         requireCsrfPost();
         if (!$is_super) {
@@ -230,7 +232,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !=
             if ($oldImageToDelete && file_exists('../' . $oldImageToDelete)) @unlink('../' . $oldImageToDelete);
             if ($oldQrToDelete && file_exists('../' . $oldQrToDelete)) @unlink('../' . $oldQrToDelete);
 
-            adminRedirect(['success_msg' => 'updated']);
+            setFlash('success', "Event \"{$title}\" updated.");
+            adminRedirect();
         } else {
             $stmt = $pdo->prepare("INSERT INTO `events` (
                 title, description, university_id, event_date, end_date, start_time, end_time, venue, 
@@ -269,16 +272,19 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') !=
                 ':training_schedule'       => $training_schedule,
                 ':created_by'              => $_SESSION['username']
             ]);
-            adminRedirect(['success_msg' => 'added']);
+            setFlash('success', "Event \"{$title}\" created.");
+            adminRedirect();
         }
     } catch (PDOException $e) {
         if ($newBannerPath && file_exists($newBannerPath)) @unlink($newBannerPath);
         if ($newQrPath && file_exists($newQrPath)) @unlink($newQrPath);
         $error = logAndFriendlyDbError($e, 'event_save', 'Could not save the event. Please check your entries and try again.');
+        $reopenModal = true;
     } catch (RuntimeException $e) {
         if ($newBannerPath && file_exists($newBannerPath)) @unlink($newBannerPath);
         if ($newQrPath && file_exists($newQrPath)) @unlink($newQrPath);
         $error = $e->getMessage();
+        $reopenModal = true;
     }
 }
 
@@ -287,6 +293,7 @@ $search = trim($_GET['search'] ?? '');
 $filter_uni = isset($_GET['university_id']) ? trim($_GET['university_id']) : ($active_prefix !== 'all' ? $active_prefix : '');
 $filter_date = trim($_GET['event_date'] ?? '');
 $filter_status = trim($_GET['status'] ?? '');
+$isFiltered = ($search !== '' || $filter_date !== '' || $filter_status !== '' || (isset($_GET['university_id']) && $_GET['university_id'] !== ''));
 
 $where_clauses = [];
 $params = [];
@@ -328,18 +335,22 @@ if (!empty($where_clauses)) {
 }
 
 // Pagination setup
-$limit = 10;
-$page = isset($_GET['page']) ? (int)$_GET['page'] : 1;
-if ($page < 1) $page = 1;
-$offset = ($page - 1) * $limit;
+$pg = getPaginationState(10);
+$limit = $pg['per_page'];
+$page = $pg['page'];
+$offset = $pg['offset'];
 
 try {
     // Total count query
     $count_sql = "SELECT COUNT(*) FROM `events` $where_sql";
     $stmt = $pdo->prepare($count_sql);
     $stmt->execute($params);
-    $total_records = $stmt->fetchColumn();
-    $total_pages = ceil($total_records / $limit);
+    $total_records = (int)$stmt->fetchColumn();
+    $total_pages = max(1, (int)ceil($total_records / $limit));
+    if ($page > $total_pages) {
+        $page = $total_pages;
+        $offset = ($page - 1) * $limit;
+    }
 
     // Main records query
     $select_sql = "SELECT * FROM `events` $where_sql ORDER BY event_date DESC, start_time DESC LIMIT :limit OFFSET :offset";
@@ -379,167 +390,12 @@ include 'loader.php';
 ?>
 
 <link rel="stylesheet" href="vendor/bootstrap-select/css/bootstrap-select.min.css">
-<!-- Include flatpickr for dates -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
-
 <style>
-    /* Premium visual overrides matching current design */
-    .btn-success {
-        background-color: #059669 !important;
-        border-color: #059669 !important;
-    }
-    .btn-success:hover {
-        background-color: #047857 !important;
-        border-color: #047857 !important;
-    }
-    .registry-card {
-        border-radius: 12px !important;
-        border: none !important;
-        box-shadow: 0 10px 30px rgba(0,0,0,0.03) !important;
-        overflow: hidden;
-        margin-bottom: 30px;
-    }
-    .table-responsive {
-        border-radius: 0 0 12px 12px;
-        overflow: hidden;
-    }
-    /* Use solid backgrounds from whitelisted modules */
-    .table-theme-sapphire thead th {
-        background-color: #bc2121 !important;
-        color: #ffffff !important;
-        font-weight: 700;
-        text-transform: uppercase;
-        font-size: 12px;
-        letter-spacing: 0.05em;
-        border: none !important;
-        padding: 16px 20px !important;
-    }
-    .table-theme-sapphire tbody td {
-        padding: 16px 20px !important;
-        vertical-align: middle;
-        border-bottom: 1px solid #f1f5f9 !important;
-        color: #334155;
-        font-size: 13px;
-    }
-    .badge-status {
-        font-size: 11px;
-        font-weight: 700;
-        padding: 6px 12px;
-        border-radius: 50px;
-        text-transform: uppercase;
-    }
-    .badge-upcoming {
-        background-color: #dbeafe !important;
-        color: #1e40af !important;
-    }
-    .badge-ongoing {
-        background-color: #fef3c7 !important;
-        color: #92400e !important;
-    }
-    .badge-completed {
-        background-color: #d1fae5 !important;
-        color: #065f46 !important;
-    }
-    .badge-pub {
-        font-size: 10px;
-        padding: 4px 8px;
-        border-radius: 4px;
-        font-weight: 600;
-    }
-    .badge-pub-active {
-        background-color: #10b981;
-        color: #ffffff;
-    }
-    .badge-pub-draft {
-        background-color: #94a3b8;
-        color: #ffffff;
-    }
-    .pagination-theme-sapphire .page-item.active .page-link {
-        background-color: #bc2121 !important;
-        border-color: #bc2121 !important;
-        color: #ffffff !important;
-    }
-    .pagination-theme-sapphire .page-link {
-        color: #bc2121;
-    }
-    .index-badge-circle,
-    .index-badge-circle * {
-        width: 26px !important;
-        height: 26px !important;
-        background-color: #bc2121 !important;
-        color: #ffffff !important;
-        border-radius: 50% !important;
-        display: inline-flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        font-weight: 700 !important;
-        font-size: 11px !important;
-        box-shadow: 0 2px 4px rgba(188, 33, 33, 0.25) !important;
-    }
-    .registry-main-title {
-        font-size: 13px; font-weight: 600;
-        color: #1e293b; line-height: 1.3;
-        display: block; margin-bottom: 3px;
-    }
-    .registry-sub-label { font-size: 11px; color: #64748b; display: block; }
-    .badge-university {
-        background-color: #0856a4 !important;
-        color: #ffffff !important;
-    }
-    /* Unified KPI styling */
-    .kpi-widget-card {
-        border-radius: 20px !important;
-        padding: 20px 24px;
-        color: #ffffff;
-        border: none;
-        box-shadow: 0 4px 15px rgba(0,0,0,0.03);
-    }
-    .kpi-card-body {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        text-align: center;
-        width: 100%;
-    }
-    .kpi-icon-circle {
-        width: 44px;
-        height: 44px;
-        background-color: rgba(255, 255, 255, 0.25);
-        border-radius: 50%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        margin-bottom: 12px;
-    }
-    .kpi-icon-circle i {
-        font-size: 18px;
-        color: #ffffff !important;
-    }
-    .kpi-title-text {
-        font-size: 13px;
-        font-weight: 500;
-        opacity: 0.95;
-        margin-bottom: 6px;
-    }
-    .kpi-metric-row {
-        display: flex;
-        align-items: baseline;
-        justify-content: center;
-        gap: 6px;
-    }
-    .kpi-metric-value {
-        font-size: 28px;
-        font-weight: 700;
-        line-height: 1;
-    }
-    .kpi-subtext {
-        font-size: 11px;
-        opacity: 0.8;
-        font-weight: 400;
-    }
-    .view-calendar .filter-container-block {
-        display: none !important;
-    }
+    .pages-stat-card.purple { background: #6d28d9; }
+    .pages-stat-card.blue { background: #1d4ed8; }
+    .pages-stat-card.amber { background: #b45309; }
+    .pages-stat-card.green { background: #047857; }
 </style>
 
 <div id="main-wrapper" class="view-calendar">
@@ -548,254 +404,183 @@ include 'loader.php';
 
             <?php include 'institute_banner.php'; ?>
 
-            <div class="page-titles">
-                <ol class="breadcrumb">
-                    <li class="breadcrumb-item"><a href="#">Events Management</a></li>
-                    <li class="breadcrumb-item active">Event Calendar</li>
-                </ol>
-            </div>
-
-            <?php if ($success): ?>
-            <div class="alert alert-success alert-dismissible fade show" role="alert">
-                <i class="fa fa-check-circle me-2"></i>
-                <strong>Success!</strong> Event calendar updated cleanly.
-                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-            </div>
-            <?php endif; ?>
-
-            <?php if ($error !== ''): ?>
-            <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                <i class="fa fa-exclamation-circle me-2"></i>
-                <strong>Error:</strong> <?= htmlspecialchars($error) ?>
-                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-            </div>
-            <?php endif; ?>
+            <?php
+            renderPagesHeader(
+                'Event Calendar',
+                'Schedule workshops, seminars, and conferences shown on the public Event Calendar and What\'s New ticker.'
+            );
+            renderFlashMessages($error);
+            ?>
 
             <!-- KPI Cards Row -->
             <div class="row mb-4">
                 <div class="col-xl-3 col-sm-6 mb-3">
-                    <div class="card kpi-widget-card">
-                        <div class="kpi-card-body">
-                            <div class="kpi-icon-circle"><i class="fa-solid fa-calendar-days"></i></div>
-                            <span class="kpi-title-text">Total Events</span>
-                            <div class="kpi-metric-row">
-                                <span class="kpi-metric-value"><?= $total_events ?></span>
-                                <span class="kpi-subtext">managed</span>
-                            </div>
-                        </div>
+                    <div class="card pages-stat-card purple text-center">
+                        <div class="small opacity-90 mb-1"><i class="fa-solid fa-calendar-days me-1"></i> Total Events</div>
+                        <div class="fs-2 fw-bold"><?= (int)$total_events ?></div>
                     </div>
                 </div>
                 <div class="col-xl-3 col-sm-6 mb-3">
-                    <div class="card kpi-widget-card">
-                        <div class="kpi-card-body">
-                            <div class="kpi-icon-circle"><i class="fa-solid fa-hourglass-start"></i></div>
-                            <span class="kpi-title-text">Upcoming Events</span>
-                            <div class="kpi-metric-row">
-                                <span class="kpi-metric-value"><?= $upcoming_count ?></span>
-                                <span class="kpi-subtext">scheduled</span>
-                            </div>
-                        </div>
+                    <div class="card pages-stat-card blue text-center">
+                        <div class="small opacity-90 mb-1"><i class="fa-solid fa-hourglass-start me-1"></i> Upcoming</div>
+                        <div class="fs-2 fw-bold"><?= (int)$upcoming_count ?></div>
                     </div>
                 </div>
                 <div class="col-xl-3 col-sm-6 mb-3">
-                    <div class="card kpi-widget-card">
-                        <div class="kpi-card-body">
-                            <div class="kpi-icon-circle"><i class="fa-solid fa-circle-play"></i></div>
-                            <span class="kpi-title-text">Ongoing Events</span>
-                            <div class="kpi-metric-row">
-                                <span class="kpi-metric-value"><?= $ongoing_count ?></span>
-                                <span class="kpi-subtext">live now</span>
-                            </div>
-                        </div>
+                    <div class="card pages-stat-card amber text-center">
+                        <div class="small opacity-90 mb-1"><i class="fa-solid fa-circle-play me-1"></i> Ongoing</div>
+                        <div class="fs-2 fw-bold"><?= (int)$ongoing_count ?></div>
                     </div>
                 </div>
                 <div class="col-xl-3 col-sm-6 mb-3">
-                    <div class="card kpi-widget-card">
-                        <div class="kpi-card-body">
-                            <div class="kpi-icon-circle"><i class="fa-solid fa-calendar-check"></i></div>
-                            <span class="kpi-title-text">Completed Events</span>
-                            <div class="kpi-metric-row">
-                                <span class="kpi-metric-value"><?= $completed_count ?></span>
-                                <span class="kpi-subtext">finished</span>
-                            </div>
-                        </div>
+                    <div class="card pages-stat-card green text-center">
+                        <div class="small opacity-90 mb-1"><i class="fa-solid fa-calendar-check me-1"></i> Completed</div>
+                        <div class="fs-2 fw-bold"><?= (int)$completed_count ?></div>
                     </div>
                 </div>
             </div>
 
             <!-- List Card -->
-            <div class="col-lg-12 px-0">
-                <div class="card registry-card">
-                    <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2 py-2 bg-white border-0">
-                        <h4 class="card-title mb-0" style="color: #024283; font-weight: 700; font-size: 15px;">
-                            <i class="fa-solid fa-list-check me-2"></i>EVENT RECORDS
-                        </h4>
-                        <?php if ($is_super): ?>
-                        <button type="button" class="btn btn-success btn-sm text-white px-3" data-bs-toggle="modal" data-bs-target="#eventModal" id="addNewBtn" style="background-color: var(--bs-btn-bg, #00c853) !important; border-color: var(--bs-btn-bg, #00c853) !important; color: #ffffff !important; border-radius: 4px; font-weight: 600;">
-                            <i class="fa fa-plus me-1"></i> Add Event
-                        </button>
-                        <?php endif; ?>
-                    </div>
+            <div class="card pages-card">
+                <?php
+                $uniFilterOpts = ['' => 'All Universities', 'all' => 'Shared (All)'];
+                foreach ($adminPrefixFullNames as $key => $name) {
+                    if ($key === 'all') continue;
+                    if ($is_super || $key === $user_prefix) {
+                        $uniFilterOpts[$key] = $name;
+                    }
+                }
+                $addEventBtn = $is_super
+                    ? '<button type="button" class="btn btn-sm btn-pages-primary" data-bs-toggle="modal" data-bs-target="#eventModal" id="addNewBtn"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add Event</button>'
+                    : '';
+                renderListToolbar([
+                    'action' => 'event_calendar.php',
+                    'search' => $search,
+                    'search_placeholder' => 'Search event title...',
+                    'filters' => [
+                        [
+                            'name' => 'university_id',
+                            'label' => 'University',
+                            'value' => $filter_uni,
+                            'options' => $uniFilterOpts,
+                        ],
+                        [
+                            'name' => 'status',
+                            'label' => 'Status',
+                            'value' => $filter_status,
+                            'options' => [
+                                '' => 'All Statuses',
+                                'upcoming' => 'Upcoming',
+                                'ongoing' => 'Ongoing',
+                                'completed' => 'Completed',
+                            ],
+                        ],
+                    ],
+                    'per_page' => $limit,
+                    'add_button_html' => $addEventBtn,
+                    'clear_url' => buildNavUrl('event_calendar.php') . '&university_id=',
+                ]);
+                ?>
 
-                    <!-- Search Filter Form -->
-                    <?php 
-                    $current_page = basename($_SERVER['PHP_SELF']);
-                    if ($current_page !== 'team_management.php' && $current_page !== 'event_calendar.php'): 
-                    ?>
-                    <div class="p-3 border-bottom bg-light filter-container-block">
-                        <form method="GET" action="event_calendar.php" class="row g-2">
-                            <?php if (!$is_super && isset($_GET['prefix'])): ?>
-                                <input type="hidden" name="prefix" value="<?= htmlspecialchars($_GET['prefix']) ?>">
-                            <?php endif; ?>
-                            <div class="col-md-3">
-                                <input type="text" name="search" class="form-control form-control-sm" placeholder="Search by title..." value="<?= htmlspecialchars($search) ?>">
-                            </div>
-                            <div class="col-md-2">
-                                <select name="university_id" class="form-select form-select-sm">
-                                    <option value="">All Universities</option>
-                                    <option value="all" <?= ($filter_uni === 'all') ? 'selected' : '' ?>>Shared (All)</option>
-                                    <?php foreach ($adminPrefixFullNames as $key => $name): ?>
-                                        <?php if ($is_super || $key === $user_prefix): ?>
-                                        <option value="<?= $key ?>" <?= ($filter_uni === $key) ? 'selected' : '' ?>><?= htmlspecialchars($name) ?></option>
-                                        <?php endif; ?>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                            <div class="col-md-2">
-                                <input type="text" name="event_date" id="filter_date" class="form-control form-control-sm" placeholder="Filter by date..." value="<?= htmlspecialchars($filter_date) ?>">
-                            </div>
-                            <div class="col-md-2">
-                                <select name="status" class="form-select form-select-sm">
-                                    <option value="">All Statuses</option>
-                                    <option value="upcoming" <?= ($filter_status === 'upcoming') ? 'selected' : '' ?>>Upcoming</option>
-                                    <option value="ongoing" <?= ($filter_status === 'ongoing') ? 'selected' : '' ?>>Ongoing</option>
-                                    <option value="completed" <?= ($filter_status === 'completed') ? 'selected' : '' ?>>Completed</option>
-                                </select>
-                            </div>
-                            <div class="col-md-3 d-flex gap-2">
-                                <button type="submit" class="btn btn-primary btn-sm px-3 flex-fill">Apply Filters</button>
-                                <a href="event_calendar.php" class="btn btn-secondary btn-sm px-3 flex-fill">Clear</a>
-                            </div>
-                        </form>
-                    </div>
-                    <?php endif; ?>
-
+                <?php if (empty($records)): ?>
+                    <?php renderEmptyState(
+                        'fa-solid fa-calendar-days',
+                        'No calendar events yet',
+                        'Add an upcoming workshop, seminar, or conference to publish it to the public Event Calendar.',
+                        $addEventBtn,
+                        $isFiltered,
+                        buildNavUrl('event_calendar.php') . '&university_id='
+                    ); ?>
+                <?php else: ?>
                     <!-- Events Table -->
                     <div class="table-responsive">
-                        <table class="table table-hover table-theme-sapphire mb-0" style="white-space: nowrap;">
+                        <table class="table pages-table pages-table-mobile align-middle">
                             <thead>
                                 <tr>
-                                    <th>S.No</th>
+                                    <th style="width: 55px;">S.No</th>
                                     <th>Event Title</th>
                                     <th>University</th>
-                                    <th>Date & Time</th>
+                                    <th>Date &amp; Time</th>
                                     <th>Venue</th>
                                     <th>Status</th>
-                                    <th>Publisher</th>
-                                    <th>Created By</th>
-                                    <th class="text-end">Actions</th>
+                                    <th>Published</th>
+                                    <th style="width: 135px; text-align: right;">Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                <?php if (empty($records)): ?>
-                                <tr>
-                                    <td colspan="<?= $is_super ? 9 : 8 ?>" class="text-center py-4 text-muted">No calendar events found matching the filters.</td>
-                                </tr>
-                                <?php else: ?>
-                                <?php 
+                                <?php
                                 $sno = $offset + 1;
-                                foreach ($records as $row): 
+                                foreach ($records as $row):
                                     $time_str = date("g:i A", strtotime($row['start_time'])) . ' - ' . date("g:i A", strtotime($row['end_time']));
                                     $uni_label = ($row['university_id'] === 'all') ? 'All Universities' : getInstituteLabel($row['university_id']);
                                     $date_label = date("d M Y", strtotime($row['event_date']));
+                                    $st = strtolower((string)($row['status'] ?? 'upcoming'));
+                                    $stClass = match ($st) {
+                                        'ongoing' => 'badge-aa-ongoing',
+                                        'completed' => 'badge-aa-completed',
+                                        default => 'badge-aa-upcoming',
+                                    };
                                 ?>
                                 <tr>
-                                    <td style="text-align: center;"><span class="index-badge-circle"><?= $sno++ ?></span></td>
-                                    <td>
-                                        <div class="d-flex align-items-center">
+                                    <td data-label="S.No"><span class="pages-index-badge"><?= $sno++ ?></span></td>
+                                    <td data-label="Event">
+                                        <div class="d-flex align-items-center gap-2">
                                             <?php if (!empty($row['image']) && file_exists('../' . $row['image'])): ?>
-                                                <img src="../<?= htmlspecialchars($row['image']) ?>" alt="Banner" style="width:40px; height:40px; object-fit:cover; border-radius:4px; margin-right:10px;">
+                                                <img src="../<?= htmlspecialchars($row['image']) ?>" alt="" style="width:40px; height:40px; object-fit:cover; border-radius:6px; flex-shrink:0;">
                                             <?php endif; ?>
                                             <div>
-                                                <span class="registry-main-title"><?= htmlspecialchars($row['title']) ?></span>
-                                                <span class="registry-sub-label" style="max-width:280px; text-overflow:ellipsis; overflow:hidden; white-space:nowrap;" title="<?= htmlspecialchars($row['description']) ?>">
-                                                    <?= htmlspecialchars($row['description']) ?>
-                                                </span>
+                                                <strong class="text-dark d-block"><?= htmlspecialchars($row['title']) ?></strong>
+                                                <?php if (!empty($row['description'])): ?>
+                                                <small class="text-muted d-block text-truncate" style="max-width:260px;"><?= htmlspecialchars($row['description']) ?></small>
+                                                <?php endif; ?>
                                             </div>
                                         </div>
                                     </td>
-                                    <td><span class="badge light badge-university"><?= $uni_label ?></span></td>
-                                    <td>
-                                        <div class="text-dark font-w600"><?= $date_label ?></div>
+                                    <td data-label="University"><span class="badge bg-primary"><?= htmlspecialchars($uni_label) ?></span></td>
+                                    <td data-label="Date & Time">
+                                        <div class="fw-semibold text-dark"><?= $date_label ?></div>
                                         <small class="text-muted"><?= $time_str ?></small>
                                     </td>
-                                    <td><?= htmlspecialchars($row['venue']) ?></td>
-                                    <td>
-                                        <span class="badge badge-status badge-<?= $row['status'] ?>">
-                                            <?= $row['status'] ?>
-                                        </span>
+                                    <td data-label="Venue"><?= htmlspecialchars($row['venue']) ?></td>
+                                    <td data-label="Status">
+                                        <span class="badge <?= $stClass ?>"><?= ucfirst($st) ?></span>
                                     </td>
-                                    <td>
-                                        <span class="badge badge-pub badge-pub-<?= ($row['publish_status'] == 1) ? 'active' : 'draft' ?>">
+                                    <td data-label="Published">
+                                        <span class="badge <?= ($row['publish_status'] == 1) ? 'badge-aa-active' : 'badge-aa-draft' ?>">
                                             <?= ($row['publish_status'] == 1) ? 'Published' : 'Draft' ?>
                                         </span>
                                     </td>
-                                    <td>
-                                        <span class="d-block"><?= htmlspecialchars($row['created_by']) ?></span>
-                                        <small class="text-muted"><?= date("d/m/Y", strtotime($row['created_at'])) ?></small>
-                                    </td>
-                                    <td class="text-end">
-                                        <div class="d-flex justify-content-end gap-1">
-                                            <button type="button" class="btn btn-info btn-xs text-white" onclick='viewEvent(<?= json_encode($row) ?>)'>
-                                                <i class="fa fa-eye"></i> View
+                                    <td data-label="Actions" class="text-end">
+                                        <div class="pages-row-actions">
+                                            <button type="button" class="btn btn-action-icon btn-action-view"
+                                                    onclick='viewEvent(<?= htmlspecialchars(json_encode($row), ENT_QUOTES, "UTF-8") ?>)'
+                                                    data-bs-toggle="tooltip" title="View event" aria-label="View <?= htmlspecialchars($row['title']) ?>">
+                                                <i class="fa-solid fa-eye" aria-hidden="true"></i>
                                             </button>
                                             <?php if ($is_super): ?>
-                                            <button type="button" class="btn btn-warning btn-xs" 
+                                            <button type="button" class="btn btn-action-icon btn-action-edit"
                                                     data-bs-toggle="modal" data-bs-target="#eventModal"
-                                                    onclick='editEvent(<?= json_encode($row) ?>)'>
-                                                <i class="fa fa-pencil"></i> Edit
+                                                    onclick='editEvent(<?= htmlspecialchars(json_encode($row), ENT_QUOTES, "UTF-8") ?>)'
+                                                    title="Edit event" aria-label="Edit <?= htmlspecialchars($row['title']) ?>">
+                                                <i class="fa-solid fa-pencil" aria-hidden="true"></i>
                                             </button>
-                                            <button type="button" class="btn btn-danger btn-xs"
-                                                    onclick="confirmDelete(<?= (int)$row['id'] ?>, <?= htmlspecialchars(json_encode($row['title'] ?? 'this event'), ENT_QUOTES, 'UTF-8') ?>)">
-                                                <i class="fa fa-trash"></i> Delete
+                                            <button type="button" class="btn btn-action-icon btn-action-delete js-pages-delete"
+                                                    data-id="<?= (int)$row['id'] ?>"
+                                                    data-item-name="<?= htmlspecialchars($row['title'] ?: 'this event') ?>"
+                                                    data-form-action="<?= htmlspecialchars(buildNavUrl('event_calendar.php')) ?>"
+                                                    data-bs-toggle="tooltip" title="Delete event" aria-label="Delete <?= htmlspecialchars($row['title']) ?>">
+                                                <i class="fa-solid fa-trash" aria-hidden="true"></i>
                                             </button>
                                             <?php endif; ?>
                                         </div>
                                     </td>
                                 </tr>
                                 <?php endforeach; ?>
-                                <?php endif; ?>
                             </tbody>
                         </table>
                     </div>
-
-                    <!-- Pagination -->
-                    <?php if ($total_pages > 1): ?>
-                    <div class="card-footer bg-white border-0 py-3">
-                        <nav class="d-flex justify-content-between align-items-center">
-                            <span class="text-muted font-w500" style="font-size: 13px;">Showing Page <?= $page ?> of <?= $total_pages ?></span>
-                            <ul class="pagination pagination-gutter pagination-theme-sapphire mb-0">
-                                <li class="page-item <?= ($page <= 1) ? 'disabled' : '' ?>">
-                                    <a class="page-link" href="?page=<?= $page - 1 ?>&search=<?= urlencode($search) ?>&university_id=<?= urlencode($filter_uni) ?>&event_date=<?= urlencode($filter_date) ?>&status=<?= urlencode($filter_status) ?>">
-                                        <i class="fa fa-chevron-left"></i>
-                                    </a>
-                                </li>
-                                <?php for ($i = 1; $i <= $total_pages; $i++): ?>
-                                <li class="page-item <?= ($page == $i) ? 'active' : '' ?>">
-                                    <a class="page-link" href="?page=<?= $i ?>&search=<?= urlencode($search) ?>&university_id=<?= urlencode($filter_uni) ?>&event_date=<?= urlencode($filter_date) ?>&status=<?= urlencode($filter_status) ?>"><?= $i ?></a>
-                                </li>
-                                <?php endfor; ?>
-                                <li class="page-item <?= ($page >= $total_pages) ? 'disabled' : '' ?>">
-                                    <a class="page-link" href="?page=<?= $page + 1 ?>&search=<?= urlencode($search) ?>&university_id=<?= urlencode($filter_uni) ?>&event_date=<?= urlencode($filter_date) ?>&status=<?= urlencode($filter_status) ?>">
-                                        <i class="fa fa-chevron-right"></i>
-                                    </a>
-                                </li>
-                            </ul>
-                        </nav>
-                    </div>
-                    <?php endif; ?>
-
-                </div>
+                    <?php renderPaginationBar($page, $total_pages, $total_records, $limit, ['search' => $search, 'university_id' => $filter_uni, 'event_date' => $filter_date, 'status' => $filter_status], 'events'); ?>
+                <?php endif; ?>
             </div>
 
         </div>
@@ -811,8 +596,8 @@ include 'loader.php';
                 <h5 class="modal-title" id="eventModalLabel">Event Registration Form</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <form method="POST" id="modalForm" action="<?= buildNavUrl('event_calendar.php') ?>" enctype="multipart/form-data">
-                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
+            <form method="POST" id="modalForm" action="<?= htmlspecialchars(buildNavUrl('event_calendar.php')) ?>" enctype="multipart/form-data" data-pages-validate="true" novalidate>
+                <?= csrfHiddenInput() ?>
                 <div class="modal-body">
                     <input type="hidden" name="edit_id" id="modal_edit_id">
                     
@@ -948,39 +733,14 @@ include 'loader.php';
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-danger light" data-bs-dismiss="modal">Close</button>
-                    <button type="submit" class="btn btn-success text-white" id="modalSubmitBtn">Save Event</button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
-<!-- ── DELETE CONFIRMATION MODAL (POST + CSRF) ────────────────────────────────────── -->
-<div class="modal fade" id="deleteConfirmationModal" tabindex="-1" aria-labelledby="deleteModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-sm">
-        <div class="modal-content">
-            <form method="POST" action="<?= htmlspecialchars(buildNavUrl('event_calendar.php')) ?>" id="eventDeleteForm">
-                <?= csrfHiddenInput() ?>
-                <input type="hidden" name="action" value="delete">
-                <input type="hidden" name="delete_id" id="delete_event_id" value="">
-                <div class="modal-header border-0">
-                    <h5 class="modal-title text-dark" id="deleteModalLabel">Confirm Deletion</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body py-2 text-dark" id="eventDeleteMessage">
-                    Are you sure you want to permanently delete this calendar event? This action cannot be undone.
-                </div>
-                <div class="modal-footer border-0">
-                    <button type="button" class="btn btn-sm btn-light" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-sm btn-danger text-white">Delete</button>
+                    <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button>
+                    <button type="submit" class="btn btn-pages-primary" id="modalSubmitBtn" data-loading-text="Saving...">Save Event</button>
                 </div>
             </form>
         </div>
     </div>
 </div>
 <?php endif; ?>
-</div>
 
 <script src="vendor/global/global.min.js"></script>
 <script src="vendor/bootstrap-select/js/bootstrap-select.min.js"></script>
@@ -1012,7 +772,6 @@ include 'loader.php';
     const modalTitle     = document.getElementById('eventModalLabel');
     const modalSubmitBtn = document.getElementById('modalSubmitBtn');
     const modalForm      = document.getElementById('modalForm');
-    const bootstrapDeleteInstance  = new bootstrap.Modal(document.getElementById('deleteConfirmationModal'));
     const defaultActiveInstitute = "<?= htmlspecialchars($active_prefix ?: 'all', ENT_QUOTES, 'UTF-8') ?>";
 
     // Prepare clean form on Add click
@@ -1060,14 +819,14 @@ include 'loader.php';
         document.getElementById('modal_publish_status').checked = (row.publish_status == 1);
     }
 
-    function confirmDelete(id, title) {
-        document.getElementById('delete_event_id').value = id;
-        const msgEl = document.getElementById('eventDeleteMessage');
-        if (msgEl) {
-            msgEl.textContent = `Are you sure you want to permanently delete "${title || 'this calendar event'}"? This action cannot be undone.`;
+    <?php if ($reopenModal): ?>
+    document.addEventListener('DOMContentLoaded', function() {
+        var evModalEl = document.getElementById('eventModal');
+        if (evModalEl && window.bootstrap && bootstrap.Modal) {
+            bootstrap.Modal.getOrCreateInstance(evModalEl).show();
         }
-        bootstrapDeleteInstance.show();
-    }
+    });
+    <?php endif; ?>
     <?php endif; ?>
 
     function viewEvent(row) {

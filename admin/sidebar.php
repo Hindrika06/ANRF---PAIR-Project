@@ -853,7 +853,7 @@ i.fas, i.far, i.fab, i.fa {
                     <li class="kpi-sub-link kpi-sub-item-gallery <?= ($currentPage === 'gallery.php') ? 'mm-active' : '' ?>">
                         <a href="<?= $navUrl('gallery.php') ?>">
                             <i class="fas fa-link"></i>
-                            <span class="nav-text">Drive Event Links</span>
+                            <span class="nav-text">Event Photo Links</span>
                         </a>
                     </li>
                     <li class="kpi-sub-link kpi-sub-item-calendar <?= ($currentPage === 'event_calendar.php') ? 'mm-active' : '' ?>">
@@ -871,19 +871,19 @@ i.fas, i.far, i.fab, i.fa {
                     <li class="kpi-sub-link kpi-sub-item-tickers <?= ($currentPage === 'announcements_management.php') ? 'mm-active' : '' ?>">
                         <a href="<?= $navUrl('announcements_management.php') ?>">
                             <i class="fas fa-bullhorn"></i>
-                            <span class="nav-text">Scrolling Ticker</span>
+                            <span class="nav-text">News Ticker</span>
                         </a>
                     </li>
                     <li class="kpi-sub-link kpi-sub-item-team <?= ($currentPage === 'team_management.php') ? 'mm-active' : '' ?>">
                         <a href="<?= $navUrl('team_management.php') ?>">
                             <i class="fas fa-user-cog"></i>
-                            <span class="nav-text">Team Management</span>
+                            <span class="nav-text">Team Members</span>
                         </a>
                     </li>
                     <li class="kpi-sub-link kpi-sub-item-patents <?= ($currentPage === 'manage_admins.php') ? 'mm-active' : '' ?>">
                         <a href="<?= $navUrl('manage_admins.php') ?>">
                             <i class="fas fa-users-cog"></i>
-                            <span class="nav-text">Manage Spoke Admins</span>
+                            <span class="nav-text">Spoke Admins</span>
                         </a>
                     </li>
                 </ul>

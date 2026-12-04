@@ -2,6 +2,9 @@
 require_once 'auth_check.php';
 require_once 'role_access.php';
 require_once 'includes/csrf.php';
+require_once 'includes/flash.php';
+require_once 'includes/list_toolbar.php';
+require_once 'includes/empty_state.php';
 
 // Auth Guard: Only Super Admin / Hub Admin can manage gallery albums
 if (!isSuperAdmin()) {
@@ -18,8 +21,14 @@ if (!isValidPrefix($prefix)) {
 require_once 'config/db.php';
 ensureCsrfToken();
 
-$success = false;
 $error   = '';
+$reopenAlbumModal = false;
+$formAlbumValues = [
+    'edit_album_id' => '',
+    'album_name' => '',
+    'album_date' => '',
+    'description' => '',
+];
 
 // Self-healing database tables
 try {
@@ -68,14 +77,14 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['a
         if (!$del_id || $del_id <= 0) {
             $error = 'Invalid album selected for deletion.';
         } else {
-            $stmtCheck = $pdo->prepare("SELECT institute_prefix FROM `gallery_albums` WHERE id = ?");
+            $stmtCheck = $pdo->prepare("SELECT album_name, institute_prefix FROM `gallery_albums` WHERE id = ?");
             $stmtCheck->execute([$del_id]);
-            $albPfx = $stmtCheck->fetchColumn();
+            $albRow = $stmtCheck->fetch(PDO::FETCH_ASSOC);
 
-            if ($albPfx === false) {
+            if (!$albRow) {
                 $error = 'Album not found.';
-            } elseif (!canEditInstitute($albPfx)) {
-                $error = 'Security Error: You are not authorized to delete albums belonging to ' . strtoupper($albPfx);
+            } elseif (!canEditInstitute($albRow['institute_prefix'])) {
+                $error = 'Security Error: You are not authorized to delete albums belonging to ' . strtoupper($albRow['institute_prefix']);
             } else {
                 $stmt = $pdo->prepare("SELECT photo_path FROM `gallery_photos` WHERE album_id = ?");
                 $stmt->execute([$del_id]);
@@ -89,8 +98,10 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['a
                         @unlink('../' . $ph['photo_path']);
                     }
                 }
+                $cnt = count($photos);
+                $albTitle = $albRow['album_name'] ?? ('Album #' . $del_id);
+                setFlash('success', "Album \"{$albTitle}\" and its {$cnt} photo(s) deleted.");
                 adminRedirect([
-                    'success_msg' => 'album_deleted',
                     'album_id' => ($album_id === $del_id) ? null : $album_id,
                 ]);
             }
@@ -125,7 +136,8 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['a
                 if (!empty($photoRow['photo_path']) && file_exists('../' . $photoRow['photo_path'])) {
                     @unlink('../' . $photoRow['photo_path']);
                 }
-                adminRedirect(['success_msg' => 'photo_deleted']);
+                setFlash('success', 'Photo deleted from album.');
+                adminRedirect();
             }
         }
     } catch (PDOException $e) {
@@ -135,22 +147,24 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['a
     }
 }
 
-// 3. SHOW SUCCESS MESSAGE
-if (isset($_GET['success_msg'])) {
-    $success = true;
-}
-
 // 4. HANDLE ALBUM SUBMISSIONS (ADD / UPDATE)
 if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['form_type'] ?? '') === 'album') {
+    $formAlbumValues = [
+        'edit_album_id' => trim($_POST['edit_album_id'] ?? ''),
+        'album_name' => trim($_POST['album_name'] ?? ''),
+        'album_date' => trim($_POST['album_date'] ?? ''),
+        'description' => trim($_POST['description'] ?? ''),
+    ];
     try {
         requireCsrfPost();
-        $album_name = trim($_POST['album_name'] ?? '');
-        $album_date = trim($_POST['album_date'] ?? '');
-        $description = trim($_POST['description'] ?? '');
-        $edit_album_id = !empty($_POST['edit_album_id']) ? (int)$_POST['edit_album_id'] : null;
+        $album_name = $formAlbumValues['album_name'];
+        $album_date = $formAlbumValues['album_date'];
+        $description = $formAlbumValues['description'];
+        $edit_album_id = !empty($formAlbumValues['edit_album_id']) ? (int)$formAlbumValues['edit_album_id'] : null;
 
         if ($album_name === '') {
             $error = 'Album Name is required.';
+            $reopenAlbumModal = true;
         } else {
             if ($edit_album_id) {
                 $stmtCheck = $pdo->prepare("SELECT institute_prefix FROM `gallery_albums` WHERE id = ?");
@@ -159,28 +173,35 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['f
 
                 if ($albPfx === false) {
                     $error = 'Album not found.';
+                    $reopenAlbumModal = true;
                 } elseif (!canEditInstitute($albPfx)) {
                     $error = 'Security Error: You are not authorized to edit albums belonging to ' . strtoupper($albPfx);
+                    $reopenAlbumModal = true;
                 } else {
                     $stmt = $pdo->prepare("UPDATE `gallery_albums` SET album_name = :name, album_date = :date, description = :desc WHERE id = :id");
                     $stmt->execute([':name' => $album_name, ':date' => $album_date ?: null, ':desc' => $description, ':id' => $edit_album_id]);
-                    adminRedirect(['success_msg' => 'album_updated', 'album_id' => $edit_album_id]);
+                    setFlash('success', "Album \"{$album_name}\" updated.");
+                    adminRedirect(['album_id' => $edit_album_id]);
                 }
             } else {
                 if (!canEditInstitute($prefix)) {
                     $error = 'Security Error: You are not authorized to create albums for ' . strtoupper($prefix);
+                    $reopenAlbumModal = true;
                 } else {
                     $stmt = $pdo->prepare("INSERT INTO `gallery_albums` (album_name, album_date, description, institute_prefix) VALUES (:name, :date, :desc, :prefix)");
                     $stmt->execute([':name' => $album_name, ':date' => $album_date ?: null, ':desc' => $description, ':prefix' => $prefix]);
                     $newAlbumId = (int)$pdo->lastInsertId();
-                    adminRedirect(['success_msg' => 'album_created', 'album_id' => $newAlbumId]);
+                    setFlash('success', "Album \"{$album_name}\" created.");
+                    adminRedirect(['album_id' => $newAlbumId]);
                 }
             }
         }
     } catch (PDOException $e) {
         $error = logAndFriendlyDbError($e, 'album_save', 'Could not save the album. Please try again.');
+        $reopenAlbumModal = true;
     } catch (RuntimeException $e) {
         $error = $e->getMessage();
+        $reopenAlbumModal = true;
     }
 }
 
@@ -214,6 +235,7 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['f
 
             $filesCount = count($_FILES['photos']['name']);
             $uploadedCount = 0;
+            $skippedReasons = [];
 
             for ($i = 0; $i < $filesCount; $i++) {
                 $fName = $_FILES['photos']['name'][$i];
@@ -221,32 +243,43 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['f
                 $fError = $_FILES['photos']['error'][$i];
                 $fSize = $_FILES['photos']['size'][$i];
 
-                if ($fError === UPLOAD_ERR_OK) {
-                    if ($fSize > 5 * 1024 * 1024) {
-                        continue;
-                    }
-                    $ext = strtolower(pathinfo($fName, PATHINFO_EXTENSION));
-                    if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
-                        continue;
-                    }
-                    if (!@getimagesize($fTmp)) {
-                        continue;
-                    }
-                    $destFileName = bin2hex(random_bytes(12)) . '.' . $ext;
-                    if (move_uploaded_file($fTmp, $uploadDir . $destFileName)) {
-                        $pPath = 'uploads/gallery/' . $destFileName;
-                        $stmt = $pdo->prepare("INSERT INTO `gallery_photos` (album_id, photo_path, caption) VALUES (?, ?, ?)");
-                        $stmt->execute([$album_id, $pPath, $caption]);
-                        $uploadedCount++;
-                    }
+                if ($fError !== UPLOAD_ERR_OK) {
+                    $skippedReasons[] = "{$fName} (upload error)";
+                    continue;
+                }
+                if ($fSize > 5 * 1024 * 1024) {
+                    $skippedReasons[] = "{$fName} (over 5 MB)";
+                    continue;
+                }
+                $ext = strtolower(pathinfo($fName, PATHINFO_EXTENSION));
+                if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
+                    $skippedReasons[] = "{$fName} (unsupported format)";
+                    continue;
+                }
+                if (!@getimagesize($fTmp)) {
+                    $skippedReasons[] = "{$fName} (not a valid image)";
+                    continue;
+                }
+                $destFileName = bin2hex(random_bytes(12)) . '.' . $ext;
+                if (move_uploaded_file($fTmp, $uploadDir . $destFileName)) {
+                    $pPath = 'uploads/gallery/' . $destFileName;
+                    $stmt = $pdo->prepare("INSERT INTO `gallery_photos` (album_id, photo_path, caption) VALUES (?, ?, ?)");
+                    $stmt->execute([$album_id, $pPath, $caption]);
+                    $uploadedCount++;
+                } else {
+                    $skippedReasons[] = "{$fName} (save failed)";
                 }
             }
 
             if ($uploadedCount === 0) {
-                throw new RuntimeException("No valid photos were uploaded. Allowed formats: JPG, JPEG, PNG, WEBP, GIF (max 5 MB each).");
+                throw new RuntimeException("No valid photos were uploaded. " . (!empty($skippedReasons) ? implode(', ', $skippedReasons) : "Allowed formats: JPG, JPEG, PNG, WEBP, GIF (max 5 MB each)."));
             }
 
-            adminRedirect(['album_id' => $album_id, 'success_msg' => 'uploaded_' . $uploadedCount]);
+            $skipMsg = !empty($skippedReasons)
+                ? ', ' . count($skippedReasons) . ' skipped (' . implode('; ', $skippedReasons) . ')'
+                : '';
+            setFlash($skippedReasons ? 'warning' : 'success', "{$uploadedCount} photo(s) uploaded{$skipMsg}.");
+            adminRedirect(['album_id' => $album_id]);
         }
     } catch (PDOException $e) {
         $error = logAndFriendlyDbError($e, 'photo_upload', 'Could not save uploaded photos. Please try again.');
@@ -255,16 +288,56 @@ if ($error === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['f
     }
 }
 
-// Fetch active albums list
+// Filters & Server-side Pagination for Albums
+$search = trim($_GET['search'] ?? '');
+$filterInst = ($prefix === 'all') ? trim($_GET['inst'] ?? '') : '';
+$isFiltered = ($search !== '' || $filterInst !== '');
+$pg = getPaginationState(10);
+
 $albums = [];
+$total_albums = 0;
+$total_pages = 1;
+$page = $pg['page'];
 $normalizedPrefix = strtolower(trim($prefix));
 try {
+    $where = [];
+    $binds = [];
     if ($normalizedPrefix === 'all') {
-        $stmt = $pdo->query("SELECT * FROM `gallery_albums` ORDER BY album_date DESC, id DESC");
+        if ($filterInst !== '') {
+            $where[] = "LOWER(TRIM(COALESCE(a.institute_prefix, ''))) = :inst";
+            $binds[':inst'] = strtolower($filterInst);
+        }
     } else {
-        $stmt = $pdo->prepare("SELECT * FROM `gallery_albums` WHERE LOWER(TRIM(COALESCE(institute_prefix, ''))) IN (:prefix, 'all', '') ORDER BY album_date DESC, id DESC");
-        $stmt->execute([':prefix' => $normalizedPrefix]);
+        $where[] = "LOWER(TRIM(COALESCE(a.institute_prefix, ''))) IN (:prefix, 'all', '')";
+        $binds[':prefix'] = $normalizedPrefix;
     }
+    if ($search !== '') {
+        $where[] = "(a.album_name LIKE :search OR a.description LIKE :search)";
+        $binds[':search'] = '%' . $search . '%';
+    }
+    $whereSql = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
+
+    $cntStmt = $pdo->prepare("SELECT COUNT(*) FROM `gallery_albums` a $whereSql");
+    $cntStmt->execute($binds);
+    $total_albums = (int)$cntStmt->fetchColumn();
+    $total_pages = max(1, (int)ceil($total_albums / $pg['per_page']));
+    $page = min($pg['page'], $total_pages);
+    $offset = ($page - 1) * $pg['per_page'];
+
+    $stmt = $pdo->prepare("
+        SELECT a.*,
+               (SELECT COUNT(*) FROM `gallery_photos` p WHERE p.album_id = a.id) AS photo_count
+        FROM `gallery_albums` a
+        $whereSql
+        ORDER BY a.album_date DESC, a.id DESC
+        LIMIT :limit OFFSET :offset
+    ");
+    $stmt->bindValue(':limit', $pg['per_page'], PDO::PARAM_INT);
+    $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+    foreach ($binds as $k => $v) {
+        $stmt->bindValue($k, $v);
+    }
+    $stmt->execute();
     $albums = $stmt->fetchAll();
 } catch (PDOException $e) {
     $error = $error !== '' ? $error : logAndFriendlyDbError($e, 'albums_fetch', 'Failed to load gallery albums.');
@@ -364,62 +437,94 @@ if ($album_id) {
             
             <?php include 'institute_banner.php'; ?>
 
-            <div class="page-titles">
-                <ol class="breadcrumb">
-                    <li class="breadcrumb-item"><a href="dashboard.php">Dashboard</a></li>
-                    <li class="breadcrumb-item active"><a href="javascript:void(0)">Gallery Albums</a></li>
-                </ol>
-            </div>
-
-            <?php if ($success): ?>
-            <div class="alert alert-success alert-dismissible fade show" role="alert">
-                <strong>Success!</strong> Action processed successfully.
-                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-            </div>
-            <?php endif; ?>
-
-            <?php if ($error !== ''): ?>
-            <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                <strong>Error:</strong> <?= htmlspecialchars($error) ?>
-                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-            </div>
-            <?php endif; ?>
+            <?php
+            renderPagesHeader(
+                'Gallery Albums',
+                'Organize workshop and event photo albums displayed on the public Gallery page.'
+            );
+            renderFlashMessages($error);
+            ?>
 
             <div class="row">
                 <!-- LEFT COLUMN: ALBUMS LIST -->
                 <div class="col-xl-5 col-lg-12 mb-4">
-                    <div class="card">
-                        <div class="card-header d-flex justify-content-between align-items-center">
-                            <h4 class="card-title">Gallery Albums / Workshops</h4>
-                            <button type="button" class="btn btn-success btn-sm text-white px-3" onclick="openAddAlbumModal()" style="background-color: var(--bs-btn-bg, #00c853) !important; border-color: var(--bs-btn-bg, #00c853) !important; color: #ffffff !important; border-radius: 4px; font-weight: 600;">
-                                <i class="fa fa-plus me-1"></i> New Album
-                            </button>
-                        </div>
+                    <div class="card pages-card">
+                        <?php
+                        $addAlbumBtn = '<button type="button" class="btn btn-sm btn-pages-primary" onclick="openAddAlbumModal()"><i class="fa-solid fa-plus" aria-hidden="true"></i> New Album</button>';
+                        $albumFilters = [];
+                        if ($prefix === 'all') {
+                            $instOpts = ['' => 'All Institutes'];
+                            foreach ($adminAllowedPrefixes as $ap) {
+                                $instOpts[$ap] = getInstituteLabel($ap);
+                            }
+                            $albumFilters[] = [
+                                'name' => 'inst',
+                                'label' => 'Institute',
+                                'value' => $filterInst,
+                                'options' => $instOpts,
+                            ];
+                        }
+                        renderListToolbar([
+                            'action' => 'gallery_albums_management.php',
+                            'search' => $search,
+                            'search_placeholder' => 'Search albums...',
+                            'filters' => $albumFilters,
+                            'per_page' => $pg['per_page'],
+                            'add_button_html' => $addAlbumBtn,
+                            'clear_url' => buildNavUrl('gallery_albums_management.php'),
+                            'extra_hidden' => $album_id ? ['album_id' => $album_id] : [],
+                        ]);
+                        ?>
                         <div class="card-body">
-                            <div class="list-group">
-                                <?php if (empty($albums)): ?>
-                                    <div class="text-center text-muted p-4">No gallery albums created.</div>
-                                <?php else: ?>
+                            <?php if (empty($albums)): ?>
+                                <?php renderEmptyState(
+                                    'fa-solid fa-images',
+                                    'No gallery albums yet',
+                                    'Create an album to start uploading workshop and event photos.',
+                                    $addAlbumBtn,
+                                    $isFiltered,
+                                    buildNavUrl('gallery_albums_management.php')
+                                ); ?>
+                            <?php else: ?>
+                                <div class="list-group">
                                     <?php foreach ($albums as $al):
                                         $alId = (int)$al['id'];
+                                        $alCount = (int)($al['photo_count'] ?? 0);
                                         $alSelectUrl = buildNavUrl('gallery_albums_management.php?album_id=' . $alId);
                                         $alJson = htmlspecialchars(json_encode($al, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP), ENT_QUOTES, 'UTF-8');
                                     ?>
-                                        <div class="list-group-item list-group-item-action album-list-item d-flex justify-content-between align-items-center mb-2 rounded border <?= $album_id === $alId ? 'bg-light border-primary' : '' ?>" style="padding: 15px;" data-album-id="<?= $alId ?>" data-album-url="<?= htmlspecialchars($alSelectUrl, ENT_QUOTES, 'UTF-8') ?>">
+                                        <div class="list-group-item list-group-item-action album-list-item d-flex justify-content-between align-items-center mb-2 rounded border <?= $album_id === $alId ? 'bg-light border-primary' : '' ?>" style="padding: 14px;" data-album-id="<?= $alId ?>" data-album-url="<?= htmlspecialchars($alSelectUrl, ENT_QUOTES, 'UTF-8') ?>">
                                             <a href="<?= htmlspecialchars($alSelectUrl, ENT_QUOTES, 'UTF-8') ?>" class="album-select-link">
-                                                <h5 class="mb-1" style="font-weight: 700; color: #1e3a8a; overflow-wrap: break-word;"><?= htmlspecialchars($al['album_name']) ?></h5>
-                                                <small class="text-muted"><i class="fa fa-calendar me-1"></i> <?= ($al['album_date'] && strpos($al['album_date'], '0000-00-00') !== 0) ? date('M d, Y', strtotime($al['album_date'])) : 'No Date' ?></small>
+                                                <h5 class="mb-1 fw-bold" style="color: #024283; overflow-wrap: break-word;"><?= htmlspecialchars($al['album_name']) ?></h5>
+                                                <small class="text-muted">
+                                                    <i class="fa-regular fa-calendar me-1"></i> <?= ($al['album_date'] && strpos($al['album_date'], '0000-00-00') !== 0) ? date('M d, Y', strtotime($al['album_date'])) : 'No Date' ?>
+                                                    &middot; <span class="fw-semibold"><?= $alCount ?> photo<?= $alCount === 1 ? '' : 's' ?></span>
+                                                </small>
                                             </a>
-                                            <div class="ms-2 d-flex gap-1 album-item-actions" onclick="event.stopPropagation();">
-                                                <button type="button" class="btn btn-info btn-xs" onclick="event.stopPropagation(); viewAlbum(<?= $alJson ?>)"><i class="fa fa-eye"></i> View</button>
-                                                <button type="button" class="btn btn-warning btn-xs" onclick="event.stopPropagation(); openEditAlbumModal(<?= $alJson ?>)"><i class="fa fa-pencil"></i> Edit</button>
-                                                <button type="button" class="btn btn-danger btn-xs" onclick="event.preventDefault(); event.stopPropagation(); confirmDeleteAlbum(<?= $alId ?>, <?= htmlspecialchars(json_encode($al['album_name']), ENT_QUOTES, 'UTF-8') ?>)"><i class="fa fa-trash"></i> Delete</button>
+                                            <div class="ms-2 pages-row-actions album-item-actions" onclick="event.stopPropagation();">
+                                                <button type="button" class="btn btn-action-icon btn-action-view" onclick="event.stopPropagation(); viewAlbum(<?= $alJson ?>)" data-bs-toggle="tooltip" title="View album details" aria-label="View <?= htmlspecialchars($al['album_name']) ?>">
+                                                    <i class="fa-solid fa-eye" aria-hidden="true"></i>
+                                                </button>
+                                                <button type="button" class="btn btn-action-icon btn-action-edit" onclick="event.stopPropagation(); openEditAlbumModal(<?= $alJson ?>)" data-bs-toggle="tooltip" title="Edit album" aria-label="Edit <?= htmlspecialchars($al['album_name']) ?>">
+                                                    <i class="fa-solid fa-pencil" aria-hidden="true"></i>
+                                                </button>
+                                                <button type="button" class="btn btn-action-icon btn-action-delete js-pages-delete"
+                                                        data-id="<?= $alId ?>"
+                                                        data-action-name="delete_album"
+                                                        data-item-name="<?= htmlspecialchars($al['album_name']) ?>"
+                                                        data-child-count="<?= $alCount ?> photo<?= $alCount === 1 ? '' : 's' ?>"
+                                                        data-delete-message="Delete album &quot;<?= htmlspecialchars($al['album_name']) ?>&quot; and its <?= $alCount ?> photo(s)? This cannot be undone."
+                                                        data-form-action="<?= htmlspecialchars(buildNavUrl('gallery_albums_management.php' . ($album_id ? '?album_id=' . $album_id : ''))) ?>"
+                                                        data-bs-toggle="tooltip" title="Delete album" aria-label="Delete <?= htmlspecialchars($al['album_name']) ?>">
+                                                    <i class="fa-solid fa-trash" aria-hidden="true"></i>
+                                                </button>
                                             </div>
                                         </div>
                                     <?php endforeach; ?>
-                                <?php endif; ?>
-                            </div>
+                                </div>
+                            <?php endif; ?>
                         </div>
+                        <?php if ($total_albums > 0) renderPaginationBar($page, $total_pages, $total_albums, $pg['per_page'], ['search' => $search, 'inst' => $filterInst, 'album_id' => $album_id ?: ''], 'albums'); ?>
                     </div>
                 </div>
 
@@ -443,19 +548,19 @@ if ($album_id) {
                                 </div>
                             </div>
                             <div class="card-body">
-                                <form method="POST" action="<?= htmlspecialchars(buildNavUrl('gallery_albums_management.php?album_id=' . $album_id), ENT_QUOTES, 'UTF-8') ?>" enctype="multipart/form-data" class="row align-items-end g-3 mb-4 bg-light p-3 rounded border">
-                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
+                                <form method="POST" action="<?= htmlspecialchars(buildNavUrl('gallery_albums_management.php?album_id=' . $album_id), ENT_QUOTES, 'UTF-8') ?>" enctype="multipart/form-data" class="row align-items-end g-3 mb-4 bg-light p-3 rounded border" data-pages-validate="true" novalidate>
+                                    <?= csrfHiddenInput() ?>
                                     <input type="hidden" name="form_type" value="photos">
                                     <div class="col-md-5">
-                                        <label class="form-label" style="font-weight:600;">Select Photos *</label>
-                                        <input type="file" name="photos[]" class="form-control form-control-sm" multiple accept="image/*" required>
+                                        <label for="albumPhotosInput" class="form-label fw-semibold">Select Photos <span class="text-danger">*</span></label>
+                                        <input type="file" id="albumPhotosInput" name="photos[]" class="form-control form-control-sm" multiple accept="image/*" required>
                                     </div>
                                     <div class="col-md-5">
-                                        <label class="form-label" style="font-weight:600;">Caption (Optional)</label>
-                                        <input type="text" name="caption" class="form-control form-control-sm" placeholder="Caption for these uploads">
+                                        <label for="albumPhotoCaption" class="form-label fw-semibold">Caption (Optional)</label>
+                                        <input type="text" id="albumPhotoCaption" name="caption" class="form-control form-control-sm" placeholder="Caption for these uploads">
                                     </div>
                                     <div class="col-md-2 d-grid">
-                                        <button type="submit" class="btn btn-primary btn-sm"><i class="fa fa-upload"></i> Upload</button>
+                                        <button type="submit" class="btn btn-pages-primary btn-sm" data-loading-text="Uploading..."><i class="fa-solid fa-upload"></i> Upload</button>
                                     </div>
                                 </form>
 
@@ -523,31 +628,31 @@ if ($album_id) {
 <div class="modal fade" id="albumModal" tabindex="-1" role="dialog" aria-hidden="true">
     <div class="modal-dialog">
         <div class="modal-content">
-            <form method="POST" action="<?= htmlspecialchars(buildNavUrl('gallery_albums_management.php' . ($album_id ? '?album_id=' . $album_id : '')), ENT_QUOTES, 'UTF-8') ?>">
-                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
+            <form method="POST" action="<?= htmlspecialchars(buildNavUrl('gallery_albums_management.php' . ($album_id ? '?album_id=' . $album_id : '')), ENT_QUOTES, 'UTF-8') ?>" data-pages-validate="true" novalidate>
+                <?= csrfHiddenInput() ?>
                 <input type="hidden" name="form_type" value="album">
-                <input type="hidden" name="edit_album_id" id="edit_album_id" value="">
+                <input type="hidden" name="edit_album_id" id="edit_album_id" value="<?= htmlspecialchars($formAlbumValues['edit_album_id']) ?>">
                 <div class="modal-header">
                     <h5 class="modal-title" id="albumModalTitle">Add Gallery Album</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
                     <div class="mb-3">
-                        <label class="form-label">Album / Workshop Title *</label>
-                        <input type="text" name="album_name" id="album_name" class="form-control" required placeholder="e.g. Kick off Meeting and Workshop Photos">
+                        <label for="album_name" class="form-label fw-semibold">Album / Workshop Title <span class="text-danger">*</span></label>
+                        <input type="text" name="album_name" id="album_name" class="form-control" required value="<?= htmlspecialchars($formAlbumValues['album_name']) ?>" placeholder="e.g. Kick off Meeting and Workshop Photos">
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">Event Date</label>
-                        <input type="date" name="album_date" id="album_date" class="form-control">
+                        <label for="album_date" class="form-label fw-semibold">Event Date</label>
+                        <input type="date" name="album_date" id="album_date" class="form-control" value="<?= htmlspecialchars($formAlbumValues['album_date']) ?>">
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">Album Description</label>
-                        <textarea name="description" id="description" class="form-control" rows="3" placeholder="Brief outline/summary of the workshop or event."></textarea>
+                        <label for="description" class="form-label fw-semibold">Album Description</label>
+                        <textarea name="description" id="description" class="form-control" rows="3" placeholder="Brief outline/summary of the workshop or event."><?= htmlspecialchars($formAlbumValues['description']) ?></textarea>
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Save Album</button>
+                    <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-pages-primary" data-loading-text="Saving...">Save Album</button>
                 </div>
             </form>
         </div>
@@ -586,6 +691,10 @@ if ($album_id) {
 
     document.addEventListener("DOMContentLoaded", function() {
         getAlbumModal();
+        <?php if ($reopenAlbumModal): ?>
+        var modal = getAlbumModal();
+        if (modal) modal.show();
+        <?php endif; ?>
 
         document.querySelectorAll('.album-list-item[data-album-url]').forEach(function(item) {
             item.addEventListener('click', function(e) {
