@@ -85,6 +85,7 @@ Download and diff these 6 files against the live production copy first so no tea
 - `config.php`, `admin/config/db.php`, `config.php.backup`, `credentials.json`, `.env`
 - `admin/includes/spoke_login_state_data.php`, `admin/includes/kpi_permissions_data.php` *(live runtime state JSON files)*
 - `*.bak`, `*.bak_*` (e.g. `index.php.bak_20261019`, `admin/*.bak_*`)
+- `assets/img/` *(including `assets/img/anrf-group-banner.jpg` and `assets/img/1.jpg` — live already has `assets/img/anrf-group-banner.jpg` and must not be overwritten)*
 - `uploads/` media content (`uploads/slider/*`, `uploads/gallery/*`), deleted QA test posters (`uploads/slider/test_qa_dummy_poster.jpg`, `uploads/slider/test_qa_master_dummy.jpg`) — remove the two `test_qa_*` files from live if present
 - Repo / local QA & dev tooling: `.gitignore`, `scripts/check_colors.php`, `check_colors.php`, `scratch/`, `test_db.php`, `test_banner_sizing.html`, `temp_audit_*.html`, `ANRF_PAIR_*.md`
 

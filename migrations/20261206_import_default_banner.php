@@ -1,12 +1,12 @@
 <?php
 /**
- * Idempotent migration: import the default homepage group photo (assets/img/1.jpg)
+ * Idempotent migration: import the default homepage group photo (assets/img/anrf-group-banner.jpg)
  * into homepage_banners so it can be managed, reordered, or toggled in Hub Admin.
  */
 require_once __DIR__ . '/../config.php';
 
 $rootDir = dirname(__DIR__);
-$relPath = 'assets/img/1.jpg';
+$relPath = 'assets/img/anrf-group-banner.jpg';
 
 try {
     $findStmt = $pdo->prepare("SELECT id FROM `homepage_banners` WHERE image_path = ? LIMIT 1");

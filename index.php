@@ -6,7 +6,7 @@ date_default_timezone_set('Asia/Kolkata');
 // Default fallback slide (Original ANRF-PAIR Group Photo)
 $defaultSlide = [
     [
-        'src' => 'assets/img/1.jpg',
+        'src' => 'assets/img/anrf-group-banner.jpg',
         'alt' => 'ANRF PAIR Group Photo',
         'caption' => ''
     ]
@@ -42,15 +42,21 @@ try {
     $banners = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
     if (!empty($banners)) {
+        $defaultSrc = $defaultSlide[0]['src'];
+        $hasDefaultSlide = false;
         $activeSlides = [];
         foreach ($banners as $b) {
             $imgPath = trim((string)($b['image_path'] ?? ''));
             if ($imgPath === '') {
                 continue;
             }
+            $normImgPath = ltrim(str_replace('\\', '/', $imgPath), '/');
             $isRemote = preg_match('#^https?://#i', $imgPath) === 1;
-            if (!$isRemote && !is_file(__DIR__ . '/' . ltrim($imgPath, '/'))) {
+            if (!$isRemote && !is_file(__DIR__ . '/' . $normImgPath)) {
                 continue;
+            }
+            if ($normImgPath === $defaultSrc) {
+                $hasDefaultSlide = true;
             }
             $titleText = !empty($b['title']) ? $b['title'] : (!empty($b['caption']) ? $b['caption'] : 'ANRF PAIR Event Poster');
             $activeSlides[] = [
@@ -60,7 +66,14 @@ try {
                 'is_poster' => true
             ];
         }
-        $sliderImages = !empty($activeSlides) ? $activeSlides : $defaultSlide;
+        if (!empty($activeSlides)) {
+            if (!$hasDefaultSlide) {
+                array_unshift($activeSlides, $defaultSlide[0]);
+            }
+            $sliderImages = $activeSlides;
+        } else {
+            $sliderImages = $defaultSlide;
+        }
     }
 } catch (Throwable $e) {
     $sliderImages = $defaultSlide;

@@ -412,7 +412,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($_POST['action'] 
             }
 
             // Safe image cleanup: Only delete old image AFTER database update has fully succeeded,
-            // only within uploads/ (never static assets such as assets/img/1.jpg), and only if unreferenced
+            // only within uploads/ (never static assets such as assets/img/anrf-group-banner.jpg), and only if unreferenced
             if (!empty($oldImageToDelete)) {
                 $relOldBanner = ltrim(str_replace('\\', '/', (string)$oldImageToDelete), '/');
                 if (strpos($relOldBanner, 'uploads/') === 0 && file_exists('../' . $relOldBanner)) {
@@ -1041,7 +1041,7 @@ body,
                                         }
                                     }
 
-                                    $isDefaultBanner = (ltrim(str_replace('\\', '/', (string)($b['image_path'] ?? '')), '/') === 'assets/img/1.jpg');
+                                    $isDefaultBanner = (ltrim(str_replace('\\', '/', (string)($b['image_path'] ?? '')), '/') === 'assets/img/anrf-group-banner.jpg');
                                     $canModify = canEditInstitute($b['institute_prefix'] ?? 'all');
                                     $bJson = htmlspecialchars(json_encode($b), ENT_QUOTES, 'UTF-8');
                                 ?>
@@ -1258,8 +1258,8 @@ body,
 
                             <!-- Dual-layer Container Preview matching Homepage -->
                             <div class="poster-preview-card d-flex align-items-center justify-content-center" id="previewContainer">
-                                <img id="previewBg" src="../assets/img/1.jpg" class="poster-preview-bg" alt="Backdrop">
-                                <img id="previewImg" src="../assets/img/1.jpg" class="poster-preview-img" alt="Artwork">
+                                <img id="previewBg" src="../assets/img/anrf-group-banner.jpg" class="poster-preview-bg" alt="Backdrop">
+                                <img id="previewImg" src="../assets/img/anrf-group-banner.jpg" class="poster-preview-img" alt="Artwork">
                                 <div class="poster-preview-overlay">
                                     <h6 id="previewTitle" class="text-white fw-bold mb-1" style="font-size: 0.95rem;">Poster Title</h6>
                                     <small id="previewDesc" class="text-light d-block mb-1" style="font-size: 0.75rem;">Short description preview</small>
@@ -1366,8 +1366,8 @@ body,
 
         var previewImg = document.getElementById('previewImg');
         var previewBg = document.getElementById('previewBg');
-        if (previewImg) previewImg.src = '../assets/img/1.jpg';
-        if (previewBg) previewBg.src = '../assets/img/1.jpg';
+        if (previewImg) previewImg.src = '../assets/img/anrf-group-banner.jpg';
+        if (previewBg) previewBg.src = '../assets/img/anrf-group-banner.jpg';
         var dimBadge = document.getElementById('previewDimensionsBadge');
         if (dimBadge) dimBadge.textContent = 'Dimensions: 1600x600px landscape recommended';
 
@@ -1441,8 +1441,8 @@ body,
             if (previewImg) previewImg.src = fullImgSrc;
             if (previewBg) previewBg.src = fullImgSrc;
         } else {
-            if (previewImg) previewImg.src = '../assets/img/1.jpg';
-            if (previewBg) previewBg.src = '../assets/img/1.jpg';
+            if (previewImg) previewImg.src = '../assets/img/anrf-group-banner.jpg';
+            if (previewBg) previewBg.src = '../assets/img/anrf-group-banner.jpg';
         }
 
         var adv = document.getElementById('bannerAdvancedSection');

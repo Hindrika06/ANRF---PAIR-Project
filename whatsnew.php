@@ -66,7 +66,7 @@ try {
 $legacyTickerItems = [
     [
         'title' => '📢 Webinar on SMART NANO BIOSENSORS – May 20, 2026',
-        'link'  => 'event-detail.html',
+        'link'  => 'event-detail.php',
     ],
     [
         'title' => '🎓 Osmania University Education Week: May 11–17, 2026',
