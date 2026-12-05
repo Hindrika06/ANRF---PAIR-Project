@@ -24,4 +24,5 @@ scratch/
 admin/includes/*_data.php
 live_snapshot/
 backups/
+live_db.sql
 deploy/*.zip
