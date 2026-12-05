@@ -1,0 +1,113 @@
+# Live-Safe Upload List — Branch `pages-ux-fixes` (Merged against Live 2026-12-05)
+# Upload ONLY from `deploy/merged/` in the exact order below.
+
+================================================================================
+1. FILES TO UPLOAD (FROM `deploy/merged/` ONLY, IN ORDER)
+================================================================================
+
+[Phase A — Security Guard & Shared Admin Pages Assets / Includes (Upload First)]
+1. deploy/merged/uploads/.htaccess                       -> uploads/.htaccess
+2. deploy/merged/admin/css/pages.css                     -> admin/css/pages.css
+3. deploy/merged/admin/js/pages.js                       -> admin/js/pages.js
+4. deploy/merged/admin/includes/audit_log.php            -> admin/includes/audit_log.php
+5. deploy/merged/admin/includes/delete_modal.php         -> admin/includes/delete_modal.php
+6. deploy/merged/admin/includes/empty_state.php          -> admin/includes/empty_state.php
+7. deploy/merged/admin/includes/list_toolbar.php         -> admin/includes/list_toolbar.php
+8. deploy/merged/admin/includes/view_modal.php           -> admin/includes/view_modal.php
+
+[Phase B — Auth, Role Access & Admin Layout]
+9.  deploy/merged/admin/auth_check.php                   -> admin/auth_check.php
+10. deploy/merged/admin/role_access.php                  -> admin/role_access.php
+11. deploy/merged/admin/institute_banner.php             -> admin/institute_banner.php
+12. deploy/merged/admin/header.php                       -> admin/header.php
+13. deploy/merged/admin/footer.php                       -> admin/footer.php
+14. deploy/merged/admin/sidebar.php                      -> admin/sidebar.php
+
+[Phase C — Approvals & 7 Pages Modules]
+15. deploy/merged/admin/approvals.php                    -> admin/approvals.php
+16. deploy/merged/admin/gallery_albums_management.php    -> admin/gallery_albums_management.php
+17. deploy/merged/admin/gallery.php                      -> admin/gallery.php
+18. deploy/merged/admin/event_calendar.php               -> admin/event_calendar.php
+19. deploy/merged/admin/banner_management.php            -> admin/banner_management.php
+20. deploy/merged/admin/announcements_management.php     -> admin/announcements_management.php
+21. deploy/merged/admin/team_management.php              -> admin/team_management.php
+22. deploy/merged/admin/manage_admins.php                -> admin/manage_admins.php
+
+[Phase D — Public Homepage, Gallery, Ticker & CSS (Upload Last)]
+* BEFORE uploading `assets/css/custom.css`: resolve the marked TODO CONFLICT for
+  `.group-photo-slide img` (`object-fit: cover` vs `object-fit: contain`).
+23. deploy/merged/assets/css/custom.css                  -> assets/css/custom.css
+24. deploy/merged/whatsnew.php                           -> whatsnew.php
+25. deploy/merged/gallery-1.php                          -> gallery-1.php
+26. deploy/merged/index.php                              -> index.php
+
+(All 26 files above are also packaged at their target paths in `deploy/pages-ux-fixes.zip`.)
+
+================================================================================
+2. NEVER UPLOAD / NEVER OVERWRITE ON LIVE
+================================================================================
+- Media & static asset folders:
+  - assets/img/* (including assets/img/anrf-group-banner.jpg and assets/img/1.jpg)
+  - gallery/*
+  - uploads/* (upload ONLY uploads/.htaccess above; never overwrite media files)
+  - logos/*
+- Credentials, config & runtime state:
+  - config.php
+  - admin/config/db.php
+  - admin/config/* (including admin/config/keep_approved.php)
+  - .env
+  - credentials.json
+  - admin/includes/kpi_permissions_data.php
+  - admin/includes/spoke_login_state_data.php
+  - admin/includes/progress_report*.php (live correction workflow)
+- Live-only KPI, report, notification, export & non-Pages admin files (leave as live):
+  - admin/dashboard.php
+  - admin/conferences.php, conferences.php
+  - admin/internships.php
+  - admin/patents.php
+  - admin/webinars.php
+  - admin/publications.php
+  - admin/progress_reports.php
+  - admin/get_notifications.php
+  - admin/export_*.php
+  - admin/research_infrastructure.php
+  - admin/collaborations_management.php
+- Local / repo-only / backup / SQL artifacts:
+  - backups/
+  - restore/
+  - scratch/
+  - live_snapshot/
+  - live_db.sql
+  - *.sql (except approved schema migrations below)
+
+================================================================================
+3. MIGRATIONS POLICY ON LIVE (HOLD UNTIL LIVE SCHEMA VERIFIED)
+================================================================================
+WAIT for `live_db.sql` or live schema query output before running ANY migration.
+Do NOT run migrations yet.
+
+When cleared after inspecting the live schema, run ONLY these additive schema
+migrations (in order):
+1. php migrations/20261204_phase0_users_is_active.php
+2. php migrations/20261204_phase3_ensure_pages_tables.php
+3. php migrations/20261204_phase2_pages_columns.php
+4. php migrations/20261204_phase4_pages_audit_log.php
+
+NEVER run on live:
+- migrations/*import_*.php (20261205_import_legacy_gallery.php,
+  20261205_import_legacy_banners.php, 20261206_import_default_banner.php)
+- restore/*.sql (restore/fix_local_visibility.sql, restore/restore_missing.sql)
+
+================================================================================
+4. ROLLBACK STEPS
+================================================================================
+1. Restore overwritten live files from the read-only live snapshot backup at
+   `backups/live_code_20261205_125911/` (upload the backed-up copies of
+   `index.php`, `whatsnew.php`, `gallery-1.php`, `assets/css/custom.css`,
+   and `admin/*` back to the live webroot).
+2. If reverting newly added files, remove `uploads/.htaccess` and
+   `admin/includes/audit_log.php` from live.
+3. Database: `phase0`, `phase3`, `phase2`, and `phase4` are strictly additive
+   (no columns or tables dropped/renamed), so rolled-back code continues running
+   without restoring the database. Restore from a pre-deploy `mysqldump` only if
+   post-deploy data changes must be discarded.
