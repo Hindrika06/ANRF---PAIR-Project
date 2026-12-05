@@ -22,3 +22,6 @@ Thumbs.db
 # Temporary / Scratch
 scratch/
 admin/includes/*_data.php
+live_snapshot/
+backups/
+deploy/*.zip
