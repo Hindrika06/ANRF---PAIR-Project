@@ -300,9 +300,13 @@ try {
     error_log('ticker_preview_fetch: ' . $e->getMessage());
 }
 try {
-    $eventLinkOptions = $pdo->query("SELECT id, title, start_date FROM `events` ORDER BY start_date DESC, id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC);
+    $eventLinkOptions = $pdo->query("SELECT id, title, event_date FROM `events` ORDER BY event_date DESC, id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC);
 } catch (PDOException $e) {
-    error_log('ticker_events_fetch: ' . $e->getMessage());
+    try {
+        $eventLinkOptions = $pdo->query("SELECT id, title, start_date AS event_date FROM `events` ORDER BY start_date DESC, id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC);
+    } catch (PDOException $eFallback) {
+        error_log('ticker_events_fetch: ' . $eFallback->getMessage());
+    }
 }
 
 $publicPageOptions = [
@@ -517,7 +521,7 @@ $publicPageOptions = [
                                 <option value="">-- Select an event --</option>
                                 <?php foreach ($eventLinkOptions as $evOpt): ?>
                                     <option value="event-detail.php?id=<?= (int)$evOpt['id'] ?>">
-                                        <?= htmlspecialchars($evOpt['title']) ?><?= !empty($evOpt['start_date']) ? ' (' . htmlspecialchars($evOpt['start_date']) . ')' : '' ?>
+                                        <?= htmlspecialchars($evOpt['title']) ?><?= !empty($evOpt['event_date']) ? ' (' . htmlspecialchars($evOpt['event_date']) . ')' : '' ?>
                                     </option>
                                 <?php endforeach; ?>
                             </select>

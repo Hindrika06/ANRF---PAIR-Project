@@ -14,7 +14,7 @@ This document compares every database table and column queried or mutated across
 | `team.approval_status` | No | `admin/team_management.php` | **Handled by safe fallback** (`INSERT`/`UPDATE` omit column; `approval_requests` still receives spoke submissions) |
 | `pages_audit_log` (table) | No | `admin/includes/audit_log.php` (called by `announcements_management.php`, `banner_management.php`, `event_calendar.php`, `gallery.php`, `gallery_albums_management.php`, `team_management.php`) | **Silently ignored** (caught in `logPagesAudit()`, logged to PHP `error_log`; primary CRUD still succeeds) |
 | `events` (table + columns) | No | `whatsnew.php`, `admin/event_calendar.php`, `admin/announcements_management.php` | **Silently ignored** in `whatsnew.php` & `announcements_management.php`; **error** in `admin/event_calendar.php` |
-| `events.start_date` (column mismatch) | No (`events` uses `event_date`) | `admin/announcements_management.php` (L303) | **Silently ignored** (`PDOException` logged to `error_log`; "Choose Event" link dropdown stays empty even when `events` exists with `event_date`) |
+| `events.start_date` (fallback) | No (`events` uses `event_date`) | `admin/announcements_management.php` (L303–309) | **Handled by safe fallback**: queries `events.event_date` first, falling back to `events.start_date` only if needed |
 | `{prefix}_gallery_events` (`cuk_`, `kannur_`, `mgu_`, `ou_`, `svu_`, `uoh_`, `yvu_gallery_events`) (7 tables) | No | `admin/gallery.php` | **Error** (`PDOException` caught, friendly error shown, list renders empty) |
 
 ---
@@ -88,17 +88,18 @@ This document compares every database table and column queried or mutated across
 - **Behaviour if missing:**
   - **Silently ignored** — wrapped in `try { ... } catch (Throwable $e) { error_log('[ANRF-PAIR][pages_audit_log] ' . $e->getMessage()); }` (`audit_log.php` L33–49). Parent admin edits/deletes continue to succeed without throwing an error to the UI.
 
-### 2.8 `events` (Entire Table + `events.start_date` Mismatch)
+### 2.8 `events` (Entire Table + `event_date` / `start_date` Fallback)
 - **Status in `schema.sql`:** Absent (exists on live/restored DB, where its date columns are `event_date` and `end_date`).
 - **Files & Columns Referenced:**
   - `deploy/merged/whatsnew.php` (L27): reads `id, title, event_date, end_time, venue, publish_status`
   - `deploy/merged/admin/event_calendar.php` (L46, L50, L98, L106, L138, L242–290, L316–326, L423–451): reads/writes `id, title, description, university_id, event_date, end_date, start_time, end_time, venue, event_type, image, qr_code_image, visibility, status, publish_status, coordinator, resource_person, organizer, chief_patron, patrons, convener, organising_committee, registration_guidelines, training_schedule, created_by`
-  - `deploy/merged/admin/announcements_management.php` (L303, L518–520): queries `SELECT id, title, start_date FROM events ORDER BY start_date DESC, id DESC LIMIT 100`
+  - `deploy/merged/admin/announcements_management.php` (L302–310, L522–526): queries `SELECT id, title, event_date FROM events ORDER BY event_date DESC, id DESC LIMIT 100`, falling back to `SELECT id, title, start_date AS event_date FROM events ORDER BY start_date DESC, id DESC LIMIT 100`
 - **Behaviour if missing:**
   - If `events` table is missing:
     - `whatsnew.php`: **Silently ignored** (L35–37 `catch (Throwable $e)`); no upcoming event items appear in the ticker.
     - `admin/event_calendar.php`: **Error** — `PDOException` displays friendly error banner and empty event table/zero KPI counts.
-  - **`events.start_date` missing even when `events` exists:** In `admin/announcements_management.php` (L303), `events` on live/restored DB uses `event_date`, not `start_date`. The `try/catch` (L304–306) **silently ignores** the `Unknown column 'start_date'` `PDOException` (logs `ticker_events_fetch`), so the "Choose Event" dropdown in the Add/Edit Headline modal has no event options (`$eventLinkOptions = []`).
+    - `admin/announcements_management.php`: **Silently ignored** (L308–310 `catch (PDOException $eFallback)`); logs `ticker_events_fetch` and renders `-- Select an event --` only.
+  - If `events` has `event_date` (live/restored schema): `admin/announcements_management.php` populates the "Choose Event" dropdown cleanly; if an alternate schema uses `start_date`, the fallback query handles it cleanly.
 
 ### 2.9 `{prefix}_gallery_events` Tables (7 Institute Tables)
 - **Status in `schema.sql`:** Absent (`cuk_gallery_events`, `kannur_gallery_events`, `mgu_gallery_events`, `ou_gallery_events`, `svu_gallery_events`, `uoh_gallery_events`, `yvu_gallery_events`).
