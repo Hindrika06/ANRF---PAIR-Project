@@ -34,8 +34,6 @@
 22. deploy/merged/admin/manage_admins.php                -> admin/manage_admins.php
 
 [Phase D — Public Homepage, Gallery, Ticker & CSS (Upload Last)]
-* BEFORE uploading `assets/css/custom.css`: resolve the marked TODO CONFLICT for
-  `.group-photo-slide img` (`object-fit: cover` vs `object-fit: contain`).
 23. deploy/merged/assets/css/custom.css                  -> assets/css/custom.css
 24. deploy/merged/whatsnew.php                           -> whatsnew.php
 25. deploy/merged/gallery-1.php                          -> gallery-1.php
